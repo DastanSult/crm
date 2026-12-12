@@ -1,0 +1,9 @@
+backend/.venv/
+backend/data/
+__pycache__/
+.pytest_cache/
+.dart_tool/
+mobile/build/
+mobile/android/
+mobile/ios/
+downloads/

@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2557d6">
+<title>Мои заказы</title>
+<link rel="icon" href="data:,">
+<style>
+:root { --bg:#f3f5f9; --surface:#fff; --surface2:#eaeef5; --ink:#152033; --muted:#5a6a80; --line:#d9e0ea; --accent:#2557d6; --accent-ink:#fff; --good:#167a3b; --good-soft:#def3e5; --bad:#b3261e; --bad-soft:#fde7e5; --warn:#9a5b00; --warn-soft:#fcefd3; --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color-scheme:light; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0e131b; --surface:#161c27; --surface2:#1e2634; --ink:#e6ebf3; --muted:#93a1b5; --line:#29323f; --accent:#7aa2ff; --accent-ink:#0a1020; --good:#52c783; --good-soft:#12301f; --bad:#ff8d84; --bad-soft:#3d1a17; --warn:#f0b84f; --warn-soft:#3a2c0e; color-scheme:dark; } }
+*,*::before,*::after { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 var(--font); -webkit-font-smoothing:antialiased; }
+button,input { font:inherit; color:inherit; }
+button { cursor:pointer; }
+header { position:sticky; top:0; z-index:5; background:var(--surface); border-bottom:1px solid var(--line); padding:10px 14px; display:flex; align-items:center; gap:10px; }
+header h1 { font-size:18px; margin:0; flex:1; }
+header .who { font-size:13px; color:var(--muted); }
+.link { border:0; background:none; color:var(--accent); padding:6px; font-size:14px; }
+.tabs { display:flex; background:var(--surface); border-bottom:1px solid var(--line); position:sticky; top:53px; z-index:4; }
+.tab { flex:1; border:0; background:none; padding:12px 4px; font-weight:500; color:var(--muted); border-bottom:3px solid transparent; }
+.tab[aria-selected="true"] { color:var(--accent); border-bottom-color:var(--accent); }
+main { padding:12px; max-width:640px; margin:0 auto; display:flex; flex-direction:column; gap:10px; padding-bottom:60px; }
+.card { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:8px; }
+.card h2 { margin:0; font-size:17px; overflow-wrap:anywhere; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.muted { color:var(--muted); font-size:14px; }
+a { color:var(--accent); text-decoration:none; }
+.pill { display:inline-block; padding:2px 10px; border-radius:99px; font-size:13px; font-weight:500; background:var(--surface2); color:var(--muted); }
+.pill.over { background:var(--bad-soft); color:var(--bad); }
+.pill.today { background:var(--warn-soft); color:var(--warn); }
+.pill.done { background:var(--good-soft); color:var(--good); }
+.pill.mine { background:var(--surface2); color:var(--accent); }
+.btn { border:1px solid var(--line); background:var(--surface); border-radius:12px; padding:12px 16px; font-weight:600; flex:1; min-height:48px; }
+.btn.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+.btn.good { background:var(--good); border-color:var(--good); color:var(--surface); }
+.btn.quiet { flex:0 0 auto; color:var(--muted); font-weight:500; }
+.btn:disabled { opacity:.6; }
+.getapp { display:block; text-align:center; margin:20px 0 8px; font-size:14px; }
+.empty { text-align:center; color:var(--muted); padding:40px 16px; }
+.note { padding:10px 12px; border-radius:10px; background:var(--warn-soft); color:var(--warn); font-size:14px; }
+.login { max-width:380px; margin:12vh auto 0; padding:0 16px; }
+.login form { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:20px; display:flex; flex-direction:column; gap:12px; }
+.login h1 { font-size:22px; margin:0 0 4px; }
+label { display:flex; flex-direction:column; gap:4px; font-size:14px; color:var(--muted); }
+input { padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--surface); font-size:16px; color:var(--ink); }
+.err { color:var(--bad); font-size:14px; min-height:20px; margin:0; }
+.toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:10px 16px; border-radius:10px; font-size:14px; max-width:calc(100% - 32px); z-index:20; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(function () {
+'use strict';
+var TOKEN_KEY = 'minicrm.token';
+function getToken() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
+function setToken(t) { try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
+var $app = document.getElementById('app');
+var S = { me: null, orders: [], tab: 'free', note: '', busy: {}, loaded: false };
+var timer = null;
+
+function el(tag, props) {
+  var n = document.createElement(tag);
+  Object.keys(props || {}).forEach(function (k) {
+    var v = props[k];
+    if (v == null || v === false) return;
+    if (k === 'class') n.className = v;
+    else if (k === 'text') n.textContent = v;
+    else if (k.slice(0, 2) === 'on') n.addEventListener(k.slice(2), v);
+    else if (k === 'disabled' || k === 'hidden') n[k] = v;
+    else n.setAttribute(k, v);
+  });
+  for (var i = 2; i < arguments.length; i++) {
+    var kids = [].concat(arguments[i]);
+    kids.forEach(function (x) { if (x != null && x !== false) n.append(x.nodeType ? x : document.createTextNode(String(x))); });
+  }
+  return n;
+}
+function toast(msg) {
+  var t = el('div', { class: 'toast', role: 'status', text: msg });
+  document.body.append(t); setTimeout(function () { t.remove(); }, 3200);
+}
+function pad(n) { return String(n).padStart(2, '0'); }
+function dstr(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+var MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+function fmt(s) { var p = s.split('-').map(Number); return p[2] + ' ' + MONTHS[p[1] - 1]; }
+function deadline(s) {
+  var t = dstr(new Date());
+  if (s < t) return { cls: 'over', text: 'срок прошёл' };
+  if (s === t) return { cls: 'today', text: 'срок: сегодня' };
+  return { cls: '', text: 'срок: ' + fmt(s) };
+}
+
+async function api(method, path, body) {
+  var h = {};
+  if (getToken()) h['Authorization'] = 'Bearer ' + getToken();
+  if (body !== undefined) h['Content-Type'] = 'application/json';
+  var r;
+  try { r = await fetch('/api' + path, { method: method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }); }
+  catch (e) { var ne = new Error('Нет связи с сервером'); ne.network = true; throw ne; }
+  var j = null;
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    var m = j && typeof j.detail === 'string' ? j.detail : (j && Array.isArray(j.detail) && j.detail[0] ? String(j.detail[0].msg).replace(/^Value error, /, '') : 'Ошибка ' + r.status);
+    var he = new Error(m); he.http = r.status; throw he;
+  }
+  return j;
+}
+
+/* ---- вход ---- */
+function appLink() {
+  if (!S.apk || !/Android/i.test(navigator.userAgent)) return null;
+  return el('a', { class: 'getapp', href: '/app.apk', text: '📱 Скачать приложение для Android' });
+}
+function renderLogin(msg) {
+  var login = el('input', { type: 'text', autocomplete: 'username', autocapitalize: 'off', autocorrect: 'off' });
+  var pass = el('input', { type: 'password', autocomplete: 'current-password' });
+  var err = el('p', { class: 'err', role: 'alert', text: msg || '' });
+  var btn = el('button', { type: 'submit', class: 'btn primary', text: 'Войти' });
+  var form = el('form', { novalidate: 'novalidate' }, el('h1', { text: 'Мои заказы' }),
+    el('label', null, 'Логин', login), el('label', null, 'Пароль', pass), err, btn);
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault(); err.textContent = ''; btn.disabled = true;
+    try {
+      var r = await api('POST', '/auth/login', { login: login.value.trim(), password: pass.value });
+      setToken(r.token); S.me = r.user; await start();
+    } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+  });
+  $app.replaceChildren(el('div', { class: 'login' }, form, appLink()));
+  login.focus();
+}
+
+/* ---- список ---- */
+function groups() {
+  return {
+    free: S.orders.filter(function (o) { return !o.mine; }),
+    mine: S.orders.filter(function (o) { return o.mine && o.stage !== 'won'; }),
+    done: S.orders.filter(function (o) { return o.mine && o.stage === 'won'; })
+  };
+}
+async function act(o, what, ask) {
+  if (S.busy[o.id]) return;
+  if (ask && !window.confirm(ask)) return;
+  S.busy[o.id] = true; render();
+  try {
+    await api('POST', '/work/orders/' + o.id + '/' + what);
+    toast(what === 'take' ? 'Заказ взят в работу' : what === 'done' ? 'Отмечено: сделано' : 'Заказ возвращён');
+    if (what === 'take') S.tab = 'mine';
+  } catch (e) {
+    if (e.http === 401) return logout(true);
+    toast(e.message);
+  }
+  delete S.busy[o.id];
+  await load();
+}
+function card(o) {
+  var dl = o.deadline && o.stage !== 'won' ? deadline(o.deadline) : null;
+  var busy = !!S.busy[o.id];
+  var buttons;
+  if (o.stage === 'won') buttons = el('span', { class: 'pill done', text: 'Выполнено ✓' });
+  else if (o.mine) buttons = el('div', { class: 'row' },
+    el('button', { class: 'btn good', disabled: busy, text: 'Сделал ✓', onclick: function () { act(o, 'done', 'Отметить заказ «' + o.title + '» как выполненный?'); } }),
+    el('button', { class: 'btn quiet', disabled: busy, text: 'Отказаться', onclick: function () { act(o, 'release', 'Вернуть заказ другим сотрудникам?'); } }));
+  else buttons = el('div', { class: 'row' }, el('button', { class: 'btn primary', disabled: busy, text: 'Взять в работу', onclick: function () { act(o, 'take'); } }));
+  var tel = (o.clientPhone || '').replace(/[^\d+]/g, '');
+  var who = [o.clientName, o.clientCompany].filter(Boolean).join(' · ');
+  return el('article', { class: 'card' },
+    el('h2', { text: o.title }),
+    o.address ? el('div', null, '📍 ', el('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(o.address), target: '_blank', rel: 'noopener', text: o.address })) : null,
+    who ? el('div', { class: 'muted', text: who }) : null,
+    tel.length >= 5 ? el('div', null, '📞 ', el('a', { href: 'tel:' + tel, text: o.clientPhone })) : null,
+    el('div', { class: 'row' }, dl ? el('span', { class: 'pill ' + dl.cls, text: dl.text }) : null,
+      !o.mine && o.stage === 'work' ? el('span', { class: 'pill', text: 'в работе у админа' }) : null),
+    buttons);
+}
+function render() {
+  if (!S.me) return;
+  var g = groups();
+  var tabs = [['free', 'Свободные'], ['mine', 'Мои'], ['done', 'Готово']];
+  var list = g[S.tab];
+  var emptyText = { free: 'Свободных заказов нет', mine: 'У вас нет заказов в работе. Возьмите что-нибудь из «Свободных».', done: 'Пока нет выполненных заказов' }[S.tab];
+  $app.replaceChildren(
+    el('header', null, el('h1', { text: 'Мои заказы' }), el('span', { class: 'who', text: S.me.name }),
+      el('button', { class: 'link', text: 'Выйти', onclick: function () { logout(false); } })),
+    el('nav', { class: 'tabs', role: 'tablist' }, tabs.map(function (t) {
+      return el('button', { class: 'tab', role: 'tab', 'aria-selected': String(S.tab === t[0]), text: t[1] + ' ' + g[t[0]].length, onclick: function () { S.tab = t[0]; render(); } });
+    })),
+    el('main', null,
+      S.note ? el('div', { class: 'note', role: 'status', text: S.note }) : null,
+      !S.loaded ? el('div', { class: 'empty', text: 'Загружаю…' }) : (list.length ? list.map(card) : el('div', { class: 'empty', text: emptyText })),
+      appLink()));
+}
+async function load() {
+  try {
+    S.orders = await api('GET', '/work/orders'); S.note = ''; S.loaded = true;
+  } catch (e) {
+    if (e.http === 401) return logout(true);
+    S.note = e.network ? 'Нет связи с сервером. Данные могут быть устаревшими.' : e.message; S.loaded = true;
+  }
+  render();
+}
+async function start() {
+  S.loaded = false; render();
+  await load();
+  clearInterval(timer);
+  timer = setInterval(function () { if (!document.hidden && S.me && !Object.keys(S.busy).length) load(); }, 10000);
+}
+async function logout(expired) {
+  try { if (!expired) await api('POST', '/auth/logout'); } catch (e) {}
+  setToken(''); S.me = null; S.orders = []; clearInterval(timer);
+  renderLogin(expired ? 'Войдите заново' : '');
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden && S.me) load(); });
+
+(async function init() {
+  try { S.apk = !!(await api('GET', '/health')).apk; } catch (e) {}
+  if (!getToken()) return renderLogin();
+  try { S.me = await api('GET', '/auth/me'); await start(); }
+  catch (e) {
+    if (e.http === 401) { setToken(''); renderLogin(); }
+    else $app.replaceChildren(el('div', { class: 'login' }, el('div', { class: 'note', text: e.message + '. Обновите страницу.' })));
+  }
+})();
+})();
+</script>
+</body>
+</html>
