@@ -19,22 +19,26 @@ class CrmApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const seed = Color(0xFF2557D6);
-    return MaterialApp(
-      title: 'Мини CRM',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: seed),
-      darkTheme: ThemeData(colorSchemeSeed: seed, brightness: Brightness.dark),
-      // Что показывать, решает роль: не вошли — вход, админ — полный CRM, сотрудник — только его заказы.
-      home: ListenableBuilder(
-        listenable: session,
-        builder: (context, _) {
-          final u = session.user;
-          if (!session.loggedIn || u == null) return LoginScreen(key: const ValueKey('login'), session: session);
-          if (u.isAdmin) {
-            return HomeScreen(key: ValueKey('admin-${u.id}'), store: session.adminStore, session: session);
-          }
-          return WorkScreen(key: ValueKey('work-${u.id}'), session: session);
-        },
+    return ValueListenableBuilder(
+      valueListenable: session.theme,
+      builder: (context, mode, _) => MaterialApp(
+        title: 'Мини CRM',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(colorSchemeSeed: seed),
+        darkTheme: ThemeData(colorSchemeSeed: seed, brightness: Brightness.dark),
+        themeMode: mode,
+        // Что показывать, решает роль: не вошли — вход, админ — полный CRM, сотрудник — только его заказы.
+        home: ListenableBuilder(
+          listenable: session,
+          builder: (context, _) {
+            final u = session.user;
+            if (!session.loggedIn || u == null) return LoginScreen(key: const ValueKey('login'), session: session);
+            if (u.isAdmin) {
+              return HomeScreen(key: ValueKey('admin-${u.id}'), store: session.adminStore, session: session);
+            }
+            return WorkScreen(key: ValueKey('work-${u.id}'), session: session);
+          },
+        ),
       ),
     );
   }

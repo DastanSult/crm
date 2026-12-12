@@ -1,12 +1,16 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+
+import 'models.dart';
 
 class ApiException implements Exception {
   final String message;
   final bool network;
   final bool unauthorized;
-  ApiException(this.message, {this.network = false, this.unauthorized = false});
+  final bool notFound;
+  ApiException(this.message, {this.network = false, this.unauthorized = false, this.notFound = false});
   @override
   String toString() => message;
 }
@@ -27,21 +31,22 @@ class Api {
   }
 
   static const _timeout = Duration(seconds: 8);
+  static const _uploadTimeout = Duration(seconds: 90);
+
+  Map<String, String> get authHeaders => {if (token != null) 'Authorization': 'Bearer $token'};
 
   Future<dynamic> _call(String method, String path, [Object? body]) async {
     if (base.isEmpty) throw ApiException('Не указан адрес сервера', network: true);
     final uri = Uri.parse('$base/api$path');
-    final headers = {
-      'Content-Type': 'application/json; charset=utf-8',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
+    final file = body is Uint8List;
+    final headers = {'Content-Type': file ? 'application/octet-stream' : 'application/json; charset=utf-8', ...authHeaders};
     http.Response r;
     try {
       switch (method) {
         case 'GET':
           r = await http.get(uri, headers: headers).timeout(_timeout);
         case 'POST':
-          r = await http.post(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
+          r = await http.post(uri, headers: headers, body: file ? body : jsonEncode(body ?? {})).timeout(file ? _uploadTimeout : _timeout);
         case 'PUT':
           r = await http.put(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
         default:
@@ -61,7 +66,7 @@ class Api {
           msg = (d[0]['msg'] as String? ?? msg).replaceFirst('Value error, ', '');
         }
       } catch (_) {}
-      throw ApiException(msg, unauthorized: r.statusCode == 401 && path != '/auth/login');
+      throw ApiException(msg, unauthorized: r.statusCode == 401 && path != '/auth/login', notFound: r.statusCode == 404);
     }
     if (r.statusCode == 204 || r.bodyBytes.isEmpty) return null;
     return jsonDecode(utf8.decode(r.bodyBytes));
@@ -87,10 +92,23 @@ class Api {
   Future<void> updateClient(String id, Map<String, dynamic> d) => _call('PUT', '/clients/$id', d);
   Future<void> deleteClient(String id) => _call('DELETE', '/clients/$id');
 
-  Future<void> createDeal(Map<String, dynamic> d) => _call('POST', '/deals', d);
+  /// Возвращает id нового заказа.
+  Future<String> createDeal(Map<String, dynamic> d) async => (await _call('POST', '/deals', d))['id'] as String;
   Future<void> updateDeal(String id, Map<String, dynamic> d) => _call('PUT', '/deals/$id', d);
   Future<void> moveDeal(String id, String stage) => _call('POST', '/deals/$id/move', {'stage': stage});
   Future<void> deleteDeal(String id) => _call('DELETE', '/deals/$id');
+
+  // ---- фото заказа ----
+  String photoUrl(String id, {bool thumb = false}) => '$base/api/photos/$id${thumb ? '?thumb=1' : ''}';
+  Future<Photo> addPhoto(String orderId, Uint8List bytes) async =>
+      Photo.fromJson((await _call('POST', '/orders/$orderId/photos', bytes)) as Map<String, dynamic>);
+  Future<void> deletePhoto(String id) async {
+    try {
+      await _call('DELETE', '/photos/$id');
+    } on ApiException catch (e) {
+      if (!e.notFound) rethrow; // уже удалили с другого устройства
+    }
+  }
 
   Future<void> addAct(Map<String, dynamic> d) => _call('POST', '/acts', d);
   Future<void> deleteAct(String id) => _call('DELETE', '/acts/$id');

@@ -45,6 +45,7 @@ COLUMN_MIGRATIONS = {
         ("assignee_id", "VARCHAR(64)"),
         ("address", "VARCHAR(300) NOT NULL DEFAULT ''"),
         ("deadline", "VARCHAR(10) NOT NULL DEFAULT ''"),
+        ("description", "TEXT NOT NULL DEFAULT ''"),
     ],
 }
 

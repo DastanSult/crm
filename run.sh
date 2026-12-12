@@ -18,7 +18,12 @@ if [ ! -d .venv ]; then
     exit 1
   fi
   .venv/bin/pip install -q --upgrade pip
+fi
+# библиотеки ставим при первом запуске и после обновления проекта, если список изменился
+if ! cmp -s requirements.txt .venv/requirements.txt; then
+  echo "Устанавливаю библиотеки…"
   .venv/bin/pip install -q -r requirements.txt
+  cp requirements.txt .venv/requirements.txt
 fi
 
 HOST="${HOST:-0.0.0.0}"   # 127.0.0.1 — только этот компьютер, без доступа с телефона

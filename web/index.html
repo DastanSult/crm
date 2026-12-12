@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Мини CRM</title>
 <link rel="icon" href="data:,">
+<script>
+/* Тема: по умолчанию как на устройстве; выбор кнопкой вверху запоминается (до первой отрисовки, чтобы не мигало) */
+(function () { try { var t = localStorage.getItem('minicrm.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {} })();
+</script>
 <style>
 :root {
   /* Layout: sticky top bar, KPI strip, then a scrolling pipeline board or a client table; the client card slides in from the right. */
@@ -90,7 +94,7 @@ main { padding: 16px; max-width: 1500px; margin: 0 auto; display: flex; flex-dir
 .note { padding: 9px 12px; border-radius: 9px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
 
 /* вход */
-.who { align-self: center; font-size: 13px; color: var(--muted); padding: 0 4px; }
+.actions .who { align-self: center; font-size: 13px; color: var(--muted); padding: 0 4px; }
 .authwrap { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--bg); overflow: auto; }
 .authbox { width: min(400px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: var(--shadow); }
 .authbox h2 { font-size: 20px; margin-bottom: 4px; }
@@ -198,10 +202,37 @@ textarea.export { min-height: 200px; font: 12.5px/1.4 ui-monospace, SFMono-Regul
 .dr-body { flex: 1; overflow-y: auto; padding: 16px 20px 28px; display: flex; flex-direction: column; gap: 22px; }
 .sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .dr-body h3 { font-size: 14px; font-weight: 600; }
-.deal-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 9px 11px; margin-bottom: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; text-align: left; }
+.deal-row { display: flex; flex-direction: column; gap: 5px; width: 100%; padding: 9px 11px; margin-bottom: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; text-align: left; }
 .deal-row:hover { border-color: var(--accent); }
-.deal-row .t { font-weight: 500; overflow-wrap: anywhere; }
-.deal-row .r { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
+.deal-row .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.deal-row .t { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.deal-row .num { flex: none; }
+.deal-row .pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.desc { font-size: 13.5px; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+
+/* фото заказа */
+.photos { display: flex; flex-wrap: wrap; gap: 8px; }
+.photo { position: relative; width: 88px; height: 88px; border-radius: 9px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); }
+.photo .view { display: block; width: 100%; height: 100%; border: 0; padding: 0; background: none; }
+.photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo .del { position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; border: 0; border-radius: 50%; padding: 0; line-height: 1; font-size: 12px; background: rgba(8, 13, 24, .72); color: #fff; }
+.photo .del:hover { background: var(--bad); }
+.photo-add { position: relative; display: flex; align-items: center; justify-content: center; text-align: center; width: 88px; height: 88px; border: 1px dashed color-mix(in srgb, var(--muted) 60%, var(--line)); border-radius: 9px; color: var(--muted); font-size: 13px; line-height: 1.25; cursor: pointer; }
+.photo-add:hover, .photo-add.over { border-color: var(--accent); color: var(--accent); }
+.photo-add:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.photo-add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.photos.small { gap: 5px; }
+.photos.small .photo { width: 46px; height: 46px; border-radius: 7px; pointer-events: none; }
+.photos .more { align-self: center; font-size: 12.5px; color: var(--muted); }
+.lightbox { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; background: rgba(8, 13, 24, .92); color: #fff; }
+.lightbox img { max-width: calc(100% - 24px); max-height: calc(100% - 110px); object-fit: contain; }
+.lightbox button { border: 0; border-radius: 50%; width: 44px; height: 44px; background: rgba(255, 255, 255, .16); color: #fff; font-size: 20px; line-height: 1; }
+.lightbox button:hover { background: rgba(255, 255, 255, .3); }
+.lightbox .close { position: absolute; top: 12px; right: 12px; }
+.lightbox .nav { position: absolute; top: 50%; margin-top: -22px; }
+.lightbox .prev { left: 12px; }
+.lightbox .next { right: 12px; }
+.lightbox .cap { position: absolute; left: 16px; right: 16px; bottom: 16px; text-align: center; font-size: 13.5px; }
 .composer { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 14px; }
 .seg { display: flex; gap: 4px; flex-wrap: wrap; }
 .seg label { cursor: pointer; }
@@ -253,6 +284,7 @@ textarea.export { min-height: 200px; font: 12.5px/1.4 ui-monospace, SFMono-Regul
   <div class="search"><input id="q" type="search" placeholder="Поиск: имя, телефон, заказ" aria-label="Поиск" autocomplete="off"></div>
   <div class="status pending" id="status"><span class="dot" aria-hidden="true"></span><span class="txt">Подключаюсь…</span></div>
   <div class="actions">
+    <button class="btn" id="btn-theme" type="button"></button>
     <span class="who" id="who" hidden></span>
     <button class="btn" id="btn-data" type="button">Данные</button>
     <button class="btn" id="btn-client" type="button">+ Клиент</button>
@@ -411,7 +443,8 @@ function clean(o) { var c = Object.assign({}, o); delete c.id; return JSON.parse
 async function api(method, path, body) {
   var opts = { method: method, headers: {} };
   if (getToken()) opts.headers['Authorization'] = 'Bearer ' + getToken();
-  if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  if (body instanceof Blob) { opts.headers['Content-Type'] = body.type; opts.body = body; }
+  else if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
   var r;
   try { r = await fetch('/api' + path, opts); }
   catch (e) { state.mode = 'offline'; render(); var ne = new Error('network'); ne.network = true; throw ne; }
@@ -513,6 +546,114 @@ function confirmBtn(label, armedLabel, onConfirm, cls) {
 }
 function field(label, input) { return el('label', { class: 'field' }, el('span', { text: label }), input); }
 
+/* ---------- тема ---------- */
+var darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+function isDark() { var t = document.documentElement.dataset.theme; return t ? t === 'dark' : darkQuery.matches; }
+function renderTheme() {
+  var b = $('#btn-theme'), label = isDark() ? 'Включить дневную тему' : 'Включить ночную тему';
+  b.textContent = isDark() ? '☀️' : '🌙'; b.title = label; b.setAttribute('aria-label', label);
+}
+function bindTheme() {
+  renderTheme();
+  darkQuery.addEventListener('change', renderTheme);
+  $('#btn-theme').addEventListener('click', function () {
+    var dark = !isDark(), root = document.documentElement;
+    // совпало с устройством — снова следуем за ним, иначе запоминаем выбор
+    if (dark === darkQuery.matches) delete root.dataset.theme; else root.dataset.theme = dark ? 'dark' : 'light';
+    try { if (root.dataset.theme) localStorage.setItem('minicrm.theme', root.dataset.theme); else localStorage.removeItem('minicrm.theme'); } catch (e) { /* ignore */ }
+    renderTheme();
+  });
+}
+
+/* ---------- фото заказа ---------- */
+var photoCache = new Map();  // 'id' или 'id?thumb=1' -> Promise<objectURL>; обычный <img src> не умеет передать токен входа
+function photoUrl(id, thumb) {
+  var key = id + (thumb ? '?thumb=1' : '');
+  if (!photoCache.has(key)) {
+    photoCache.set(key, fetch('/api/photos/' + key, { headers: { 'Authorization': 'Bearer ' + getToken() } }).then(function (r) {
+      if (!r.ok) throw new Error('Ошибка ' + r.status);
+      return r.blob();
+    }).then(function (b) { return URL.createObjectURL(b); }).catch(function (e) { photoCache.delete(key); throw e; }));
+  }
+  return photoCache.get(key);
+}
+function photoImg(id, thumb) {
+  var img = el('img', { alt: 'Фото заказа' });
+  photoUrl(id, thumb).then(function (u) { img.src = u; }, function () { img.alt = 'Фото не загрузилось'; });
+  return img;
+}
+/* маленькие превью в списках: нажатие открывает сам заказ */
+function photoStrip(list) {
+  if (!list || !list.length) return null;
+  return el('span', { class: 'photos small' },
+    list.slice(0, 4).map(function (p) { return el('span', { class: 'photo' }, photoImg(p.id, true)); }),
+    list.length > 4 ? el('span', { class: 'more', text: 'ещё ' + (list.length - 4) }) : null);
+}
+/* items: [{ id, author, createdAt }] уже на сервере или { url } ещё не загруженные */
+function openPhotos(items, i) {
+  var back = document.activeElement;
+  var stage = el('span'), cap = el('div', { class: 'cap' });
+  var show = function (n) {
+    i = (n + items.length) % items.length;
+    var p = items[i];
+    stage.replaceWith(stage = p.url ? el('img', { src: p.url, alt: 'Фото заказа' }) : photoImg(p.id));
+    cap.textContent = [items.length > 1 ? (i + 1) + ' из ' + items.length : '', p.author, p.createdAt ? fmtWhen(p.createdAt) : ''].filter(Boolean).join(' · ');
+  };
+  var close = function () { document.removeEventListener('keydown', keys, true); box.remove(); if (back && back.focus) back.focus(); };
+  var keys = function (e) {
+    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    else if (e.key === 'ArrowLeft') show(i - 1);
+    else if (e.key === 'ArrowRight') show(i + 1);
+  };
+  var many = items.length > 1;
+  var x = el('button', { type: 'button', class: 'close', 'aria-label': 'Закрыть фото', text: '✕', onclick: close });
+  var box = el('div', { class: 'lightbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Фото заказа' }, stage, cap,
+    many ? el('button', { type: 'button', class: 'nav prev', 'aria-label': 'Предыдущее фото', text: '‹', onclick: function () { show(i - 1); } }) : null,
+    many ? el('button', { type: 'button', class: 'nav next', 'aria-label': 'Следующее фото', text: '›', onclick: function () { show(i + 1); } }) : null, x);
+  box.addEventListener('click', function (e) { if (e.target === box) close(); });
+  document.addEventListener('keydown', keys, true);
+  document.body.append(box); show(i); x.focus();
+}
+/* Блок фото в форме заказа. Всё применяется вместе с кнопкой «Сохранить», «Отмена» ничего не меняет. */
+function photoEditor(existing) {
+  var kept = existing.slice(), removed = [], added = [];
+  var node = el('div', { class: 'photos' });
+  var add = function (files) {
+    Array.from(files).forEach(function (f) {
+      if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { toast('«' + f.name + '» не подходит: нужны JPG, PNG или WebP'); return; }
+      added.push({ file: f, url: URL.createObjectURL(f) });
+    });
+    draw();
+  };
+  var draw = function () {
+    var all = kept.concat(added);
+    var input = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', multiple: true, 'aria-label': 'Добавить фото', onchange: function () { add(input.files); } });
+    var drop = el('label', { class: 'photo-add' }, '+ Фото', input);
+    drop.addEventListener('dragover', function () { drop.classList.add('over'); });
+    drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
+    node.replaceChildren.apply(node, all.map(function (p, i) {
+      return el('div', { class: 'photo' },
+        el('button', { type: 'button', class: 'view', 'aria-label': 'Открыть фото', onclick: function () { openPhotos(all, i); } }, p.url ? el('img', { src: p.url, alt: 'Новое фото' }) : photoImg(p.id, true)),
+        el('button', { type: 'button', class: 'del', 'aria-label': 'Убрать фото', title: 'Убрать фото', text: '✕', onclick: function () {
+          if (p.url) added.splice(added.indexOf(p), 1); else { kept.splice(kept.indexOf(p), 1); removed.push(p); }
+          draw();
+        } }));
+    }).concat(drop));
+  };
+  draw();
+  return {
+    node: node,
+    changed: function () { return removed.length + added.length > 0; },
+    apply: async function (dealId) {
+      while (removed.length) {
+        try { await api('DELETE', '/photos/' + removed[0].id); } catch (e) { if (e.http !== 404) throw e; }
+        removed.shift();
+      }
+      while (added.length) { kept.push(await api('POST', '/orders/' + dealId + '/photos', added[0].file)); added.shift(); draw(); }
+    }
+  };
+}
+
 /* ---------- forms ---------- */
 function openClientForm(c, after) {
   c = c || {};
@@ -573,7 +714,7 @@ function openDealForm(d, presetClientId) {
   }
   var chosen = d.clientId || presetClientId || (state.drawerId || '');
   var f = {
-    title: el('input', { type: 'text', required: true, value: d.title || '', autocomplete: 'off', maxLength: 160, placeholder: 'Например, сайт для кофейни' }),
+    title: el('input', { type: 'text', required: true, value: d.title || '', autocomplete: 'off', maxLength: 160, placeholder: 'Например, баннер 3×2 м для кофейни' }),
     client: el('select', { required: true }, clients.map(function (c) {
       return el('option', { value: c.id, selected: c.id === chosen, text: c.name + (c.company ? ' · ' + c.company : '') });
     })),
@@ -584,10 +725,12 @@ function openDealForm(d, presetClientId) {
       state.users.filter(function (u) { return u.active || u.id === d.assigneeId; }).map(function (u) {
         return el('option', { value: u.id, selected: u.id === d.assigneeId, text: u.name + (u.role === 'admin' ? ' (админ)' : '') + (u.active ? '' : ' — отключён') });
       })),
+    description: el('textarea', { rows: 4, value: d.description || '', maxLength: 4000, placeholder: 'Что сделать: размер, материал, количество, монтаж' }),
     address: el('input', { type: 'text', value: d.address || '', autocomplete: 'off', maxLength: 300, placeholder: 'Куда доставить / где выполнить' }),
     deadline: el('input', { type: 'date', value: d.deadline || '' }),
     next: el('input', { type: 'date', value: d.nextDate || '' })
   };
+  var pics = photoEditor(d.photos || []);
   var quick = el('div', { class: 'chips' }, [['Завтра', 1], ['Через 3 дня', 3], ['Через неделю', 7]].map(function (p) {
     return el('button', { type: 'button', class: 'chip', text: p[0], onclick: function () { f.next.value = addDays(p[1]); } });
   }));
@@ -602,6 +745,8 @@ function openDealForm(d, presetClientId) {
   var form = el('form', { class: 'stack', novalidate: true },
     field('Название *', f.title),
     field('Клиент *', f.client),
+    field('Описание (видит сотрудник)', f.description),
+    el('div', { class: 'field' }, el('span', { text: 'Фото и макеты (видит сотрудник)' }), pics.node),
     el('div', { class: 'grid2' }, field('Сумма, ' + CURRENCY, f.amount), field('Стадия', f.stage)),
     field('Ответственный', f.assignee),
     field('Адрес', f.address),
@@ -616,18 +761,23 @@ function openDealForm(d, presetClientId) {
     var stage = f.stage.value, closing = STAGE[stage].kind !== 'open', prev = d.id ? stageOf(d) : null;
     var data = {
       title: title, clientId: f.client.value, amount: Math.max(0, Number(f.amount.value) || 0), stage: stage,
+      description: f.description.value.trim(),
       nextDate: f.next.value || '', address: f.address.value.trim(), deadline: f.deadline.value || '', assigneeId: f.assignee.value || null, updatedAt: Date.now(),
       closedAt: closing ? ((prev === stage && d.closedAt) || Date.now()) : null
     };
     try {
-      if (d.id) {
-        await save('deals', d.id, data);
-        toast('Заказ сохранён');
-      } else {
+      var isNew = !d.id;
+      if (isNew) {
         data.createdAt = Date.now();
-        await create('deals', data);
-        toast('Заказ добавлен');
+        d = Object.assign({}, data, { id: await create('deals', data) });  // если фото не загрузится, повтор не создаст второй заказ
+      } else await save('deals', d.id, data);
+      if (pics.changed()) {
+        submit.textContent = 'Загружаю фото…';
+        try { await pics.apply(d.id); }
+        catch (err) { await refresh(); submit.textContent = 'Сохранить'; submit.disabled = false; toast('Заказ сохранён, но не всё с фото получилось: ' + err.message); return; }
+        await refresh();
       }
+      toast(isNew ? 'Заказ добавлен' : 'Заказ сохранён');
       closeModal();
     } catch (err) { submit.disabled = false; }
   });
@@ -645,7 +795,7 @@ function matchClient(c, q) {
 function matchDeal(d, q) {
   if (!q) return true;
   var c = state.clients.get(d.clientId) || {};
-  return [d.title, d.address, c.name, c.company].join(' ').toLowerCase().indexOf(q) > -1;
+  return [d.title, d.description, d.address, c.name, c.company].join(' ').toLowerCase().indexOf(q) > -1;
 }
 
 /* ---------- render ---------- */
@@ -758,6 +908,8 @@ function dealCard(d) {
   var card = el('article', { class: 'card', draggable: true, tabindex: '0', dataset: { id: d.id } },
     el('div', { class: 'card-title', text: d.title }),
     el('button', { type: 'button', class: 'link', text: c ? c.name + (c.company ? ' · ' + c.company : '') : 'Клиент удалён', onclick: function (e) { e.stopPropagation(); if (c) openDrawer(c.id); } }),
+    d.description ? el('div', { class: 'desc', text: d.description }) : null,
+    photoStrip(d.photos),
     d.address ? el('div', { class: 'addr', text: '📍 ' + d.address }) : null,
     d.assigneeId ? el('div', { class: 'addr', text: '👤 ' + (userName(d.assigneeId) || 'сотрудник удалён') }) : null,
     el('div', { class: 'card-meta' },
@@ -827,7 +979,7 @@ function renderStaff() {
   return el('div', { class: 'stack' },
     el('div', { class: 'row' },
       el('button', { type: 'button', class: 'btn primary', text: '+ Сотрудник', onclick: function () { openUserForm(); } }),
-      el('span', { class: 'hint', text: 'Сотрудники входят с телефона (приложение или страница /work), видят свободные и свои заказы и отмечают «взял в работу» и «сделал». Суммы и заметки клиентов им не показываются.' })),
+      el('span', { class: 'hint', text: 'Сотрудники входят с телефона (приложение или страница /work), видят свободные и свои заказы с описанием и фото, отмечают «взял в работу» и «сделал». Суммы и заметки клиентов им не показываются.' })),
     el('div', { class: 'tablewrap' }, el('table', null,
       el('thead', null, el('tr', null, el('th', { text: 'Имя' }), el('th', { text: 'Логин' }), el('th', { text: 'Роль' }), el('th', { text: 'Доступ' }))),
       el('tbody', null, rows))));
@@ -875,6 +1027,7 @@ function expireSession(msg) {
 }
 function resetData() {
   state.me = null; state.ready = false; state.users = []; lastSnap = '';
+  photoCache.forEach(function (p) { p.then(URL.revokeObjectURL, function () {}); }); photoCache.clear();
   COLS.forEach(function (c) { state[c] = new Map(); });
   closeModal(); if (state.drawerId) closeDrawer();
   $('#who').hidden = true; $('#btn-logout').hidden = true;
@@ -973,10 +1126,14 @@ function renderDrawer() {
   $('#dr-deals').replaceChildren.apply($('#dr-deals'), [].concat(deals.length ? deals.map(function (d) {
     var st = STAGE[stageOf(d)], due = isOpen(d) && d.nextDate ? contactPill(d.nextDate) : null, dl = isOpen(d) && d.deadline ? deadlinePill(d.deadline) : null;
     return el('button', { type: 'button', class: 'deal-row', onclick: function () { openDealForm(d); } },
-      el('span', { class: 't' }, d.title, d.address ? el('span', { class: 'addr', text: '📍 ' + d.address, style: 'display:block;font-weight:400' }) : null, d.assigneeId ? el('span', { class: 'addr', text: '👤 ' + (userName(d.assigneeId) || 'сотрудник удалён'), style: 'display:block;font-weight:400' }) : null),
-      el('span', { class: 'r' },
-        el('span', { class: 'num', text: d.amount ? money(d.amount) : 'Без суммы' }),
-        el('span', { class: 'row', style: 'gap:4px' }, el('span', { class: 'pill ' + st.kind, text: st.name }), dl ? el('span', { class: 'pill ' + dl.cls, text: dl.text }) : null, due ? el('span', { class: 'pill ' + due.cls, text: due.text }) : null)));
+      el('span', { class: 'head' },
+        el('span', { class: 't', text: d.title }),
+        el('span', { class: 'num', text: d.amount ? money(d.amount) : 'Без суммы' })),
+      d.description ? el('span', { class: 'desc', text: d.description }) : null,
+      photoStrip(d.photos),
+      d.address ? el('span', { class: 'addr', text: '📍 ' + d.address }) : null,
+      d.assigneeId ? el('span', { class: 'addr', text: '👤 ' + (userName(d.assigneeId) || 'сотрудник удалён') }) : null,
+      el('span', { class: 'pills' }, el('span', { class: 'pill ' + st.kind, text: st.name }), dl ? el('span', { class: 'pill ' + dl.cls, text: dl.text }) : null, due ? el('span', { class: 'pill ' + due.cls, text: due.text }) : null));
   }) : el('p', { class: 'hint', text: 'Заказов пока нет.' })));
 
   var acts = Array.from(state.acts.values()).filter(function (a) { return a.clientId === c.id; })
@@ -1002,10 +1159,10 @@ function clientsCsv() {
     Array.from(state.clients.values()).sort(byName).map(function (c) { return [c.name, KINDS[c.kind] || KINDS.once, c.company, c.phone, c.email, c.source, c.note, dOnly(c.createdAt)]; })));
 }
 function dealsCsv() {
-  return toCsv([['Заказ', 'Клиент', 'Компания', 'Стадия', 'Сумма', 'Адрес', 'Дедлайн', 'Ответственный', 'Следующий контакт', 'Создана', 'Закрыта']].concat(
+  return toCsv([['Заказ', 'Описание', 'Клиент', 'Компания', 'Стадия', 'Сумма', 'Адрес', 'Дедлайн', 'Ответственный', 'Следующий контакт', 'Создана', 'Закрыта']].concat(
     Array.from(state.deals.values()).map(function (d) {
       var c = state.clients.get(d.clientId) || {};
-      return [d.title, c.name, c.company, STAGE[stageOf(d)].name, d.amount || 0, d.address, d.deadline, userName(d.assigneeId), d.nextDate, dOnly(d.createdAt), dOnly(d.closedAt)];
+      return [d.title, d.description, c.name, c.company, STAGE[stageOf(d)].name, d.amount || 0, d.address, d.deadline, userName(d.assigneeId), d.nextDate, dOnly(d.createdAt), dOnly(d.closedAt)];
     })));
 }
 async function exportFile(filename, text, mime) {
@@ -1017,9 +1174,7 @@ async function exportFile(filename, text, mime) {
 }
 async function exportBackup() {
   try {
-    var r = await fetch('/api/export');
-    if (!r.ok) throw new Error('http');
-    exportFile('minicrm-backup-' + today() + '.json', await r.text(), 'application/json');
+    exportFile('minicrm-backup-' + today() + '.json', JSON.stringify(await api('GET', '/export')), 'application/json');
   } catch (e) { toast('Не удалось создать копию'); }
 }
 async function importBackup(file) {
@@ -1034,7 +1189,7 @@ async function importBackup(file) {
 function openDataMenu() {
   var hasDemo = Array.from(state.clients.values()).some(function (c) { return c.demo; });
   var list = el('div', { class: 'data-list' },
-    el('p', { class: 'hint', text: 'Данные хранятся в базе на вашем компьютере (файл backend/data/crm.db) и общие для сайта и мобильного приложения.' }),
+    el('p', { class: 'hint', text: 'Данные хранятся в базе на вашем компьютере (файл backend/data/crm.db, фото — в папке backend/data/photos) и общие для сайта и мобильного приложения. Фото в резервную копию JSON не входят.' }),
     el('button', { type: 'button', class: 'btn', text: 'Клиенты в CSV', onclick: function () { exportFile('clients.csv', clientsCsv()); } }),
     el('button', { type: 'button', class: 'btn', text: 'Заказы в CSV', onclick: function () { exportFile('deals.csv', dealsCsv()); } }),
     el('button', { type: 'button', class: 'btn', text: 'Резервная копия (JSON)', onclick: exportBackup }),
@@ -1062,12 +1217,14 @@ function bind() {
   $('#btn-client').addEventListener('click', function () { openClientForm(); });
   $('#btn-deal').addEventListener('click', function () { openDealForm(); });
   $('#btn-data').addEventListener('click', openDataMenu);
+  bindTheme();
   $('#modal-close').addEventListener('click', closeModal);
   $('#modal').addEventListener('mousedown', function (e) { if (e.target === $('#modal')) closeModal(); });
   $('#scrim').addEventListener('click', closeDrawer);
   $('#dr-add-deal').addEventListener('click', function () { openDealForm(null, state.drawerId); });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
+    if (document.querySelector('.lightbox')) return;  // фото закрывается само
     if (!$('#modal').hidden) closeModal(); else if (state.drawerId) closeDrawer();
   });
 

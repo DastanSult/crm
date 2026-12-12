@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'models.dart';
 import 'store.dart';
+import 'theme.dart';
 
 /// Кто сейчас вошёл. Хранит адрес сервера, токен и данные пользователя.
 class Session extends ChangeNotifier {
@@ -29,6 +30,7 @@ class Session extends ChangeNotifier {
   static const defaultServer = String.fromEnvironment('SERVER_URL');
 
   final SharedPreferences prefs;
+  late final theme = ThemeSetting(prefs);
   late String serverUrl;
   String? token;
   AppUser? user;

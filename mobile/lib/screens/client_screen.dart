@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models.dart';
+import '../photos.dart';
 import '../store.dart';
 import '../util.dart';
 import 'client_form.dart';
@@ -155,6 +156,9 @@ class _DealRow extends StatelessWidget {
       child: ListTile(
         title: Text(deal.title),
         subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (deal.description.isNotEmpty) Text(deal.description, maxLines: 3, overflow: TextOverflow.ellipsis),
+          if (deal.photos.isNotEmpty)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: PhotoStrip(api: store.api, photos: deal.photos)),
           if (deal.address.isNotEmpty) Text('📍 ${deal.address}'),
           Padding(
             padding: const EdgeInsets.only(top: 4),

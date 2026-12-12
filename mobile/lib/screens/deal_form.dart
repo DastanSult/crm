@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import '../photos.dart';
 import '../store.dart';
 import '../util.dart';
 import 'client_form.dart';
@@ -17,7 +18,10 @@ class DealForm extends StatefulWidget {
 
 class _DealFormState extends State<DealForm> {
   final _key = GlobalKey<FormState>();
-  late final TextEditingController title, amount, address;
+  late final TextEditingController title, description, amount, address;
+  late final List<Pic> pics; // что сейчас видно в форме; на сервер уходит по «Сохранить»
+  final removed = <Photo>[];
+  String? savedId; // заказ уже создан, а фото ещё догружаются: повтор не создаст второй
   String? clientId;
   String? assigneeId;
   late String stage;
@@ -29,7 +33,10 @@ class _DealFormState extends State<DealForm> {
   void initState() {
     super.initState();
     final d = widget.deal;
+    savedId = d?.id;
+    pics = [for (final p in d?.photos ?? const <Photo>[]) Pic.saved(p)];
     title = TextEditingController(text: d?.title ?? '');
+    description = TextEditingController(text: d?.description ?? '');
     amount = TextEditingController(text: (d != null && d.amount > 0) ? '${d.amount}' : '');
     address = TextEditingController(text: d?.address ?? '');
     deadline = d?.deadline ?? '';
@@ -42,6 +49,7 @@ class _DealFormState extends State<DealForm> {
   @override
   void dispose() {
     title.dispose();
+    description.dispose();
     amount.dispose();
     address.dispose();
     super.dispose();
@@ -70,12 +78,23 @@ class _DealFormState extends State<DealForm> {
 
   void _quick(int days) => setState(() => nextDate = dstr(DateTime.now().add(Duration(days: days))));
 
+  Future<void> _addPhotos() async {
+    final files = await pickPhotos(context);
+    if (mounted) setState(() => pics.addAll(files.map(Pic.added)));
+  }
+
+  void _removePhoto(Pic p) => setState(() {
+        pics.remove(p);
+        if (p.photo != null) removed.add(p.photo!);
+      });
+
   Future<void> _save() async {
     if (!_key.currentState!.validate()) return;
     setState(() => busy = true);
     final data = {
       'clientId': clientId,
       'title': title.text.trim(),
+      'description': description.text.trim(),
       'amount': int.tryParse(amount.text.trim()) ?? 0,
       'stage': stage,
       'nextDate': nextDate,
@@ -83,10 +102,27 @@ class _DealFormState extends State<DealForm> {
       'address': address.text.trim(),
       'deadline': deadline,
     };
-    final d = widget.deal;
+    final api = widget.store.api;
+    var saved = false;
     final ok = await widget.store.run(
-      () => d == null ? widget.store.api.createDeal(data) : widget.store.api.updateDeal(d.id, data),
-      onError: (m) => snack(context, m),
+      () async {
+        final id = savedId;
+        if (id == null) {
+          savedId = await api.createDeal(data);
+        } else {
+          await api.updateDeal(id, data);
+        }
+        saved = true;
+        while (removed.isNotEmpty) {
+          await api.deletePhoto(removed.first.id);
+          removed.removeAt(0);
+        }
+        for (var i = 0; i < pics.length; i++) {
+          final bytes = pics[i].bytes;
+          if (bytes != null) pics[i] = Pic.saved(await api.addPhoto(savedId!, bytes));
+        }
+      },
+      onError: (m) => snack(context, saved ? 'Заказ сохранён, но не все фото загрузились: $m' : m),
     );
     if (!mounted) return;
     if (ok) {
@@ -143,7 +179,7 @@ class _DealFormState extends State<DealForm> {
               children: [
                 TextFormField(
                   controller: title,
-                  decoration: const InputDecoration(labelText: 'Название *', hintText: 'Например, сайт для кофейни', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(labelText: 'Название *', hintText: 'Например, баннер 3×2 м для кофейни', border: OutlineInputBorder()),
                   validator: (v) => (v ?? '').trim().isEmpty ? 'Укажите название заказа' : null,
                   maxLength: 160,
                 ),
@@ -157,6 +193,23 @@ class _DealFormState extends State<DealForm> {
                   validator: (v) => v == null ? 'Выберите клиента' : null,
                 ),
                 const SizedBox(height: 16),
+                TextFormField(
+                  controller: description,
+                  minLines: 3,
+                  maxLines: 8,
+                  maxLength: 4000,
+                  decoration: const InputDecoration(
+                    labelText: 'Описание (видит сотрудник)',
+                    hintText: 'Что сделать: размер, материал, количество, монтаж',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text('Фото и макеты (видит сотрудник)', style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                const SizedBox(height: 8),
+                PhotoGrid(api: widget.store.api, pics: pics, busy: busy, onAdd: _addPhotos, onDelete: _removePhoto),
+                const SizedBox(height: 20),
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(
                     child: TextFormField(
@@ -242,7 +295,7 @@ class _DealFormState extends State<DealForm> {
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed: busy ? null : _save,
-                  child: Text(editing ? 'Сохранить' : 'Добавить заказ'),
+                  child: Text(busy ? 'Сохраняю…' : (editing ? 'Сохранить' : 'Добавить заказ')),
                 ),
               ],
             ),

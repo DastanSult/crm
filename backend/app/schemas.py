@@ -45,6 +45,8 @@ class DealIn(BaseModel):
     address: str = Field(default="", max_length=300)
     deadline: str = ""
     assigneeId: Optional[str] = None
+    # None = поле не прислали (старая версия приложения): описание в базе не трогаем
+    description: Optional[str] = Field(default=None, max_length=4000)
 
     @field_validator("title")
     @classmethod
@@ -62,8 +64,17 @@ class DealIn(BaseModel):
         return v
 
 
+class PhotoOut(BaseModel):
+    id: str
+    authorId: str = ""
+    author: str = ""
+    createdAt: int = 0
+
+
 class DealOut(DealIn):
     id: str
+    description: str = ""
+    photos: list[PhotoOut] = []
     closedAt: Optional[int] = None
     createdAt: int = 0
     updatedAt: int = 0
@@ -186,6 +197,7 @@ class PasswordChange(BaseModel):
 class WorkOrder(BaseModel):
     id: str
     title: str
+    description: str = ""
     address: str = ""
     deadline: str = ""
     stage: str
@@ -195,4 +207,5 @@ class WorkOrder(BaseModel):
     clientName: str = ""
     clientPhone: str = ""
     clientCompany: str = ""
+    photos: list[PhotoOut] = []
     closedAt: Optional[int] = None

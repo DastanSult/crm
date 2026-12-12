@@ -5,7 +5,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../models.dart';
+import '../photos.dart';
 import '../session.dart';
+import '../theme.dart';
 import '../util.dart';
 
 /// Экран сотрудника: свободные заказы, свои, готовые. Никаких сумм и лишних данных.
@@ -75,6 +77,16 @@ class _WorkScreenState extends State<WorkScreen> {
     await _load();
   }
 
+  Future<void> _addPhotos(WorkOrder o) async {
+    final files = await pickPhotos(context);
+    if (files.isEmpty || !mounted) return;
+    await _act(o, () async {
+      for (final f in files) {
+        await api.addPhoto(o.id, f);
+      }
+    }, 'Фото добавлено');
+  }
+
   void _logout() async {
     if (!await confirmDialog(context, 'Выйти из аккаунта?', action: 'Выйти')) return;
     await widget.session.logout();
@@ -95,6 +107,7 @@ class _WorkScreenState extends State<WorkScreen> {
             title: const Text('Мои заказы'),
             actions: [
               Center(child: Text(widget.session.user?.name ?? '', style: Theme.of(context).textTheme.bodySmall)),
+              ThemeButton(widget.session.theme),
               IconButton(tooltip: 'Выйти', icon: const Icon(Icons.logout), onPressed: _logout),
             ],
             bottom: TabBar(tabs: [for (final t in tabsData) Tab(text: '${t.$1} ${t.$2.length}')]),
@@ -135,6 +148,10 @@ class _WorkScreenState extends State<WorkScreen> {
               itemBuilder: (_, i) => _OrderCard(
                 order: list[i],
                 busy: busy.contains(list[i].id),
+                api: api,
+                userId: widget.session.user?.id ?? '',
+                onAddPhoto: () => _addPhotos(list[i]),
+                onDeletePhoto: (p) => _act(list[i], () => api.deletePhoto(p.id), 'Фото удалено', ask: 'Удалить это фото?'),
                 onTake: () => _act(list[i], () => api.takeOrder(list[i].id), 'Заказ взят в работу'),
                 onDone: () => _act(list[i], () => api.doneOrder(list[i].id), 'Отмечено: сделано',
                     ask: 'Отметить заказ «${list[i].title}» как выполненный?'),
@@ -149,8 +166,21 @@ class _WorkScreenState extends State<WorkScreen> {
 class _OrderCard extends StatelessWidget {
   final WorkOrder order;
   final bool busy;
-  final VoidCallback onTake, onDone, onRelease;
-  const _OrderCard({required this.order, required this.busy, required this.onTake, required this.onDone, required this.onRelease});
+  final Api api;
+  final String userId;
+  final VoidCallback onTake, onDone, onRelease, onAddPhoto;
+  final void Function(Photo) onDeletePhoto;
+  const _OrderCard({
+    required this.order,
+    required this.busy,
+    required this.api,
+    required this.userId,
+    required this.onTake,
+    required this.onDone,
+    required this.onRelease,
+    required this.onAddPhoto,
+    required this.onDeletePhoto,
+  });
 
   Future<void> _open(BuildContext context, String url) async {
     try {
@@ -176,7 +206,7 @@ class _OrderCard extends StatelessWidget {
         Expanded(
           child: FilledButton(
             onPressed: busy ? null : onDone,
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: const Color(0xFF167A3B)),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: const Color(0xFF167A3B), foregroundColor: Colors.white),
             child: const Text('Сделал ✓'),
           ),
         ),
@@ -197,6 +227,19 @@ class _OrderCard extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(o.title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+          if (o.description.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(o.description, style: const TextStyle(fontSize: 15))),
+          if (o.photos.isNotEmpty || o.mine)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: PhotoGrid(
+                api: api,
+                pics: [for (final p in o.photos) Pic.saved(p)],
+                busy: busy,
+                onAdd: o.mine ? onAddPhoto : null,
+                canDelete: (p) => o.mine && p.photo?.authorId == userId,
+                onDelete: (p) => onDeletePhoto(p.photo!),
+              ),
+            ),
           if (o.address.isNotEmpty) ...[
             const SizedBox(height: 8),
             InkWell(

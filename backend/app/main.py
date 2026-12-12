@@ -9,11 +9,11 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import auth, schemas, work
+from . import auth, photos, schemas, work
 from .auth import admin_only
 from .common import DAY_MS, OPEN_STAGES, STAGE_NAMES, log_act, new_id, now_ms
 from .db import Base, engine, get_session, migrate
-from .models import Act, Client, Deal, User
+from .models import Act, Client, Deal, Photo, User
 
 WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
 APK_FILE = Path(__file__).resolve().parent.parent.parent / "downloads" / "minicrm.apk"  # кладёт mobile/build_apk.sh
@@ -21,7 +21,7 @@ APK_FILE = Path(__file__).resolve().parent.parent.parent / "downloads" / "minicr
 Base.metadata.create_all(engine)
 migrate()
 
-app = FastAPI(title="Мини CRM", version="1.1.0")
+app = FastAPI(title="Мини CRM", version="1.2.0")
 admin = APIRouter(dependencies=[Depends(admin_only)])  # всё, кроме входа, здоровья и страниц, — только админу
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
@@ -42,6 +42,7 @@ def deal_out(d: Deal) -> schemas.DealOut:
         id=d.id, clientId=d.client_id, title=d.title, amount=d.amount or 0,
         stage=d.stage, nextDate=d.next_date or "", address=d.address or "",
         deadline=d.deadline or "", assigneeId=d.assignee_id, closedAt=d.closed_at,
+        description=d.description or "", photos=[work.photo_out(p) for p in d.photos],
         createdAt=d.created_at or 0, updatedAt=d.updated_at or 0,
     )
 
@@ -186,6 +187,7 @@ def upsert_client(id: str, data: schemas.ClientIn, db: Session = Depends(get_ses
 @admin.delete("/api/clients/{id}", status_code=204)
 def delete_client(id: str, db: Session = Depends(get_session)):
     c = get_or_404(db, Client, id, "Клиент")
+    photo_ids = list(db.scalars(select(Photo.id).join(Deal).where(Deal.client_id == id)))
     # каскад вручную: надёжно и без зависимости от PRAGMA
     for model in (Act, Deal):
         for row in db.scalars(select(model).where(model.client_id == id)):
@@ -193,6 +195,7 @@ def delete_client(id: str, db: Session = Depends(get_session)):
     db.flush()
     db.delete(c)
     db.commit()
+    photos.remove_files(photo_ids)
 
 
 # ---------- заказы ----------
@@ -218,6 +221,8 @@ def _apply_deal(d: Deal, data: schemas.DealIn):
     d.assignee_id = data.assigneeId or None
     d.address = data.address.strip()
     d.deadline = data.deadline
+    if data.description is not None:
+        d.description = data.description.strip()
     closing = data.stage not in OPEN_STAGES
     if closing:
         d.closed_at = d.closed_at if (prev_stage == data.stage and d.closed_at) else now_ms()
@@ -282,11 +287,13 @@ def move_deal(id: str, data: schemas.MoveIn, db: Session = Depends(get_session))
 @admin.delete("/api/deals/{id}", status_code=204)
 def delete_deal(id: str, db: Session = Depends(get_session)):
     d = get_or_404(db, Deal, id, "Заказ")
+    photo_ids = [p.id for p in d.photos]
     for a in db.scalars(select(Act).where(Act.deal_id == id)):
         db.delete(a)
     db.flush()
     db.delete(d)
     db.commit()
+    photos.remove_files(photo_ids)
 
 
 # ---------- история ----------
@@ -320,10 +327,9 @@ def delete_act(id: str, db: Session = Depends(get_session)):
 # ---------- резервная копия ----------
 @admin.get("/api/export")
 def export_backup(db: Session = Depends(get_session)):
-    """Формат совместим с резервными копиями старой браузерной версии."""
+    """Формат совместим с резервными копиями старой браузерной версии. Фото в файл не входят."""
     def strip(m):
-        d = m.model_dump()
-        d.pop("id")
+        d = m.model_dump(exclude={"id", "photos"})
         return d
 
     data = {
@@ -371,6 +377,7 @@ def import_backup(payload: dict, db: Session = Depends(get_session)):
         d.next_date = str(r.get("nextDate") or "")[:10]
         d.address = str(r.get("address") or "")[:300]
         d.deadline = str(r.get("deadline") or "")[:10]
+        d.description = str(r.get("description") or d.description or "")[:4000]
         d.closed_at = r.get("closedAt")
         aid = r.get("assigneeId")
         d.assignee_id = aid if aid and db.get(User, aid) else None
@@ -395,30 +402,35 @@ def import_backup(payload: dict, db: Session = Depends(get_session)):
 
 
 # ---------- примеры ----------
-# deals: (название, сумма, стадия, след.контакт (дни), закрыта (дни назад), адрес, дедлайн (дни))
+# deals: (название, сумма, стадия, след.контакт (дни), закрыта (дни назад), адрес, дедлайн (дни), описание)
 DEMO = [
     {"name": "Айгуль Сыдыкова", "company": "Кофейня «Нан и кофе»", "phone": "+996 555 00 00 01",
      "email": "aigul@example.com", "source": "Instagram", "kind": "regular",
-     "note": "Открывает вторую точку, интересуют регулярные поставки выпечки.",
-     "deals": [("Поставка выпечки на вторую точку", 85000, "offer", -2, None, "г. Бишкек, ул. Токтогула 120", 5)],
-     "acts": [("call", "Созвонились, обсудили объёмы: около 40 штук в день.", -3),
+     "note": "Открывает вторую точку, нужна вся наружная реклама.",
+     "deals": [("Световая вывеска на вторую точку", 85000, "offer", -2, None, "г. Бишкек, ул. Токтогула 120", 5,
+                "Объёмные буквы «Нан и кофе», высота 40 см, тёплая подсветка. Крепление на композит.")],
+     "acts": [("call", "Созвонились, обсудили размер вывески и подсветку.", -3),
               ("msg", "Отправила прайс в WhatsApp.", -2)]},
     {"name": "Бакыт Осмонов", "company": "ОсОО «Ала-Тоо Трейд»", "phone": "+996 555 00 00 02",
      "email": "bakyt@example.com", "source": "Рекомендация", "kind": "regular", "note": "",
-     "deals": [("Годовой договор на обслуживание", 240000, "work", 0, None, "г. Бишкек, пр. Чуй 45, офис 3", 14),
-               ("Разовая консультация", 15000, "won", None, -5, "", None)],
-     "acts": [("meet", "Встреча в офисе клиента, договорились о пробном месяце.", -6)]},
+     "deals": [("Баннеры для складов", 48000, "work", 0, None, "г. Бишкек, пр. Чуй 45, офис 3", 4,
+                "4 баннера 3×2 м, плотность 440 г. Люверсы по краю через 50 см.\nМонтаж на забор, стремянка есть на месте."),
+               ("Визитки, 500 шт.", 6000, "won", None, -5, "", None, "90×50 мм, бумага 300 г, матовая ламинация.")],
+     "acts": [("meet", "Встреча в офисе клиента, согласовали макеты баннеров.", -6)]},
     {"name": "Нурлан Жумабеков", "company": "ИП Жумабеков", "phone": "+996 555 00 00 03",
      "email": "", "source": "Звонок", "kind": "once", "note": "",
-     "deals": [("Сайт-визитка", 60000, "lead", 3, None, "", 21)], "acts": []},
+     "deals": [("Наклейки на витрину", 12000, "lead", 3, None, "г. Бишкек, ул. Киевская 96", 7,
+                "Плёнка с резкой по контуру, 2 витрины 1,5×2 м. Старую плёнку снять.")], "acts": []},
     {"name": "Элина Токтогулова", "company": "Студия йоги «Айла»", "phone": "+996 555 00 00 04",
      "email": "elina@example.com", "source": "Сайт", "kind": "once", "note": "Удобнее писать в мессенджер, чем звонить.",
-     "deals": [("Онлайн-запись и оплата абонементов", 120000, "lead", -1, None, "г. Бишкек, ул. Раззакова 8", -1),
-               ("Настройка рассылки", 30000, "lost", None, -12, "", None)],
-     "acts": [("note", "Просила уточнить стоимость интеграции с оплатой.", -1)]},
+     "deals": [("Буклеты и абонементы", 18000, "lead", -1, None, "г. Бишкек, ул. Раззакова 8", -1,
+                "Буклет А4 в два сгиба, 300 шт. Абонементы 100 шт., 85×55 мм. Доставить в студию."),
+               ("Ролл-ап 85×200", 9500, "lost", None, -12, "", None, "")],
+     "acts": [("note", "Просила уточнить срок печати буклетов.", -1)]},
     {"name": "Данияр Эшматов", "company": "", "phone": "+996 555 00 00 05",
      "email": "", "source": "Рекомендация", "kind": "once", "note": "",
-     "deals": [("Диагностика и ремонт сервера", 20000, "won", None, -2, "г. Бишкек, мкр. Джал 15", None)], "acts": []},
+     "deals": [("Табличка с режимом работы", 3500, "won", None, -2, "г. Бишкек, мкр. Джал 15", None,
+                "Пластик 30×40 см, УФ-печать, двусторонний скотч.")], "acts": []},
 ]
 
 
@@ -432,9 +444,9 @@ def seed_demo(db: Session = Depends(get_session)):
                    created_at=now - (10 - i) * DAY_MS, updated_at=now)
         db.add(c)
         db.flush()
-        for title, amount, stage, due, closed, address, deadline in p["deals"]:
+        for title, amount, stage, due, closed, address, deadline, text in p["deals"]:
             db.add(Deal(id=new_id(), client_id=c.id, title=title, amount=amount, stage=stage,
-                        next_date=day(due), address=address, deadline=day(deadline),
+                        next_date=day(due), address=address, deadline=day(deadline), description=text,
                         closed_at=(now + closed * DAY_MS) if closed is not None else None,
                         created_at=now - 9 * DAY_MS, updated_at=now - i * 3_600_000))
         for t, text, off in p["acts"]:
@@ -457,6 +469,7 @@ app.include_router(auth.public)
 app.include_router(auth.me_router)
 app.include_router(auth.users_router)
 app.include_router(work.router)
+app.include_router(photos.router)
 
 # ---------- веб-интерфейс ----------
 if WEB_DIR.is_dir():

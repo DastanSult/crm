@@ -58,8 +58,22 @@ class Client {
   String get label => company.isEmpty ? name : '$name · $company';
 }
 
+class Photo {
+  final String id, authorId, author;
+  final int createdAt;
+
+  Photo.fromJson(Map<String, dynamic> j)
+      : id = j['id'] as String,
+        authorId = (j['authorId'] ?? '') as String,
+        author = (j['author'] ?? '') as String,
+        createdAt = ((j['createdAt'] ?? 0) as num).toInt();
+
+  static List<Photo> list(dynamic j) => [for (final p in (j as List? ?? const [])) Photo.fromJson(p as Map<String, dynamic>)];
+}
+
 class Deal {
-  final String id, clientId, title, stage, nextDate, address, deadline;
+  final String id, clientId, title, description, stage, nextDate, address, deadline;
+  final List<Photo> photos;
   final String? assigneeId;
   final int amount;
   final int? closedAt;
@@ -69,6 +83,8 @@ class Deal {
       : id = j['id'] as String,
         clientId = j['clientId'] as String,
         title = (j['title'] ?? '') as String,
+        description = (j['description'] ?? '') as String,
+        photos = Photo.list(j['photos']),
         stage = (j['stage'] ?? 'lead') as String,
         nextDate = (j['nextDate'] ?? '') as String,
         address = (j['address'] ?? '') as String,
@@ -112,13 +128,16 @@ class AppUser {
 
 /// Заказ глазами сотрудника: без сумм и заметок.
 class WorkOrder {
-  final String id, title, address, deadline, stage, stageName;
+  final String id, title, description, address, deadline, stage, stageName;
+  final List<Photo> photos;
   final String clientName, clientPhone, clientCompany;
   final bool mine;
 
   WorkOrder.fromJson(Map<String, dynamic> j)
       : id = j['id'] as String,
         title = (j['title'] ?? '') as String,
+        description = (j['description'] ?? '') as String,
+        photos = Photo.list(j['photos']),
         address = (j['address'] ?? '') as String,
         deadline = (j['deadline'] ?? '') as String,
         stage = (j['stage'] ?? 'lead') as String,

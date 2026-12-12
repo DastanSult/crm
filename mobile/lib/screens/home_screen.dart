@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import '../photos.dart';
 import '../session.dart';
 import '../store.dart';
+import '../theme.dart';
 import '../util.dart';
 import 'client_form.dart';
 import 'client_screen.dart';
@@ -63,6 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   }
                 }),
               ),
+              ThemeButton(widget.session.theme),
               IconButton(tooltip: 'Настройки', icon: const Icon(Icons.settings_outlined), onPressed: openSettings),
             ],
           ),
@@ -227,7 +230,7 @@ class _Board extends StatelessWidget {
     }
     if (q.isEmpty) return true;
     final c = store.clientById(d.clientId);
-    return '${d.title} ${d.address} ${c?.name ?? ''} ${c?.company ?? ''}'.toLowerCase().contains(q);
+    return '${d.title} ${d.description} ${d.address} ${c?.name ?? ''} ${c?.company ?? ''}'.toLowerCase().contains(q);
   }
 
   @override
@@ -349,6 +352,13 @@ class DealCard extends StatelessWidget {
               onTap: c == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ClientScreen(store: store, clientId: c.id))),
               child: Text(c?.label ?? 'Клиент удалён', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
             ),
+            if (deal.description.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, right: 6),
+                child: Text(deal.description, maxLines: 3, overflow: TextOverflow.ellipsis),
+              ),
+            if (deal.photos.isNotEmpty)
+              Padding(padding: const EdgeInsets.only(top: 8, bottom: 2, right: 6), child: PhotoStrip(api: store.api, photos: deal.photos)),
             if (deal.assigneeId != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4, right: 6),
