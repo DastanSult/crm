@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#2557d6">
+<link rel="manifest" href="/app.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icon-180.png">
 <title>Мои заказы</title>
 <link rel="icon" href="data:,">
 <script>
@@ -40,6 +42,7 @@ a { color:var(--accent); text-decoration:none; }
 .pill.mine { background:var(--surface2); color:var(--accent); }
 .btn { border:1px solid var(--line); background:var(--surface); border-radius:12px; padding:12px 16px; font-weight:600; flex:1; min-height:48px; }
 .btn.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+.btn.join { border-color:var(--accent); color:var(--accent); }
 .btn.good { background:var(--good); border-color:var(--good); color:var(--surface); }
 .btn.quiet { flex:0 0 auto; color:var(--muted); font-weight:500; }
 .btn:disabled { opacity:.6; }
@@ -58,6 +61,7 @@ a { color:var(--accent); text-decoration:none; }
 .lightbox .next { right:12px; bottom:12px; }
 .lightbox .cap { position:absolute; left:70px; right:70px; bottom:24px; text-align:center; font-size:14px; }
 .getapp { display:block; text-align:center; margin:20px 0 8px; font-size:14px; }
+.group { margin:14px 2px 0; font-size:15px; font-weight:600; color:var(--muted); }
 .empty { text-align:center; color:var(--muted); padding:40px 16px; }
 .note { padding:10px 12px; border-radius:10px; background:var(--warn-soft); color:var(--warn); font-size:14px; }
 .login { max-width:380px; margin:12vh auto 0; padding:0 16px; }
@@ -230,18 +234,23 @@ function renderLogin(msg) {
 /* ---- список ---- */
 function groups() {
   return {
-    free: S.orders.filter(function (o) { return !o.mine; }),
-    mine: S.orders.filter(function (o) { return o.mine && o.stage !== 'won'; }),
-    done: S.orders.filter(function (o) { return o.mine && o.stage === 'won'; })
+    free: S.orders.filter(function (o) { return !o.mine && !o.team.length; }),
+    join: S.orders.filter(function (o) { return !o.mine && o.team.length; }),
+    mine: S.orders.filter(function (o) { return o.mine && o.stage !== 'won' && !o.myDone; }),
+    done: S.orders.filter(function (o) { return o.mine && (o.stage === 'won' || o.myDone); })
   };
 }
+/* Кто ещё, кроме меня, работает над заказом */
+function others(o) { return o.team.filter(function (t) { return !t.me; }); }
+function waiting(o) { return others(o).filter(function (t) { return !t.done; }).map(function (t) { return t.name; }); }
 async function act(o, what, ask) {
   if (S.busy[o.id]) return;
   if (ask && !window.confirm(ask)) return;
   S.busy[o.id] = true; render();
   try {
-    await api('POST', '/work/orders/' + o.id + '/' + what);
-    toast(what === 'take' ? 'Заказ взят в работу' : what === 'done' ? 'Отмечено: сделано' : 'Заказ возвращён');
+    var r = await api('POST', '/work/orders/' + o.id + '/' + what);
+    toast(what === 'take' ? (o.myDone ? 'Заказ снова в «Моих»' : others(r).length ? 'Вы присоединились к заказу' : 'Заказ взят в работу')
+      : what === 'done' ? (r.stage === 'won' ? 'Отмечено: сделано' : 'Ваша часть готова') : 'Вы отказались от заказа');
     if (what === 'take') S.tab = 'mine';
   } catch (e) {
     if (e.http === 401) return logout(true);
@@ -253,12 +262,20 @@ async function act(o, what, ask) {
 function card(o) {
   var dl = o.deadline && o.stage !== 'won' ? deadline(o.deadline) : null;
   var busy = !!S.busy[o.id];
-  var buttons;
+  var buttons, mates = others(o), wait = waiting(o);
   if (o.stage === 'won') buttons = el('span', { class: 'pill done', text: 'Выполнено ✓' });
+  else if (o.myDone) buttons = el('div', { class: 'row' },
+    el('span', { class: 'pill done', text: 'Ваша часть готова ✓' }),
+    wait.length ? el('span', { class: 'muted', text: 'ждём: ' + wait.join(', ') }) : null,
+    el('button', { class: 'btn quiet', disabled: busy, text: 'Ещё не готово', onclick: function () { act(o, 'take'); } }));
   else if (o.mine) buttons = el('div', { class: 'row' },
-    el('button', { class: 'btn good', disabled: busy, text: 'Сделал ✓', onclick: function () { act(o, 'done', 'Отметить заказ «' + o.title + '» как выполненный?'); } }),
-    el('button', { class: 'btn quiet', disabled: busy, text: 'Отказаться', onclick: function () { act(o, 'release', 'Вернуть заказ другим сотрудникам?'); } }));
-  else buttons = el('div', { class: 'row' }, el('button', { class: 'btn primary', disabled: busy, text: 'Взять в работу', onclick: function () { act(o, 'take'); } }));
+    el('button', { class: 'btn good', disabled: busy, text: 'Сделал ✓', onclick: function () {
+      act(o, 'done', wait.length ? 'Отметить вашу часть готовой? Заказ закроется, когда готовы будут все: ' + wait.join(', ') + '.' : 'Отметить заказ «' + o.title + '» как выполненный?');
+    } }),
+    el('button', { class: 'btn quiet', disabled: busy, text: 'Отказаться', onclick: function () {
+      act(o, 'release', mates.length ? 'Отказаться от заказа? Остальные исполнители останутся.' : 'Вернуть заказ другим сотрудникам?');
+    } }));
+  else buttons = el('div', { class: 'row' }, el('button', { class: 'btn ' + (mates.length ? 'join' : 'primary'), disabled: busy, text: mates.length ? 'Присоединиться' : 'Взять в работу', onclick: function () { act(o, 'take'); } }));
   var tel = (o.clientPhone || '').replace(/[^\d+]/g, '');
   var who = [o.clientName, o.clientCompany].filter(Boolean).join(' · ');
   return el('article', { class: 'card' },
@@ -268,8 +285,9 @@ function card(o) {
     o.address ? el('div', null, '📍 ', el('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(o.address), target: '_blank', rel: 'noopener', text: o.address })) : null,
     who ? el('div', { class: 'muted', text: who }) : null,
     tel.length >= 5 ? el('div', null, '📞 ', el('a', { href: 'tel:' + tel, text: o.clientPhone })) : null,
+    mates.length ? el('div', { text: '👥 ' + (o.mine ? 'Вместе с вами: ' : 'Исполнители: ') + mates.map(function (t) { return t.name + (t.done ? ' ✓' : ''); }).join(', ') }) : null,
     el('div', { class: 'row' }, dl ? el('span', { class: 'pill ' + dl.cls, text: dl.text }) : null,
-      !o.mine && o.stage === 'work' ? el('span', { class: 'pill', text: 'в работе у админа' }) : null),
+      !o.mine && !mates.length && o.stage === 'work' ? el('span', { class: 'pill', text: 'в работе у админа' }) : null),
     buttons);
 }
 function render() {
@@ -288,6 +306,7 @@ function render() {
     el('main', null,
       S.note ? el('div', { class: 'note', role: 'status', text: S.note }) : null,
       !S.loaded ? el('div', { class: 'empty', text: 'Загружаю…' }) : (list.length ? list.map(card) : el('div', { class: 'empty', text: emptyText })),
+      S.loaded && S.tab === 'free' && g.join.length ? [el('h2', { class: 'group', text: 'Уже взяли, можно присоединиться' })].concat(g.join.map(card)) : null,
       appLink()));
 }
 async function load() {

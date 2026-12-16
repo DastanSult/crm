@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2557d6">
+<link rel="manifest" href="/app.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icon-180.png">
 <title>Мини CRM</title>
 <link rel="icon" href="data:,">
 <script>
@@ -184,6 +187,8 @@ td .sub, .sub { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .chip:hover { color: var(--ink); background: var(--surface-2); }
 .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
 .toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.people .chip { font-size: 14px; padding: 7px 14px; color: var(--ink); }
+.people .chip[aria-pressed="true"] { color: var(--accent); }
 .addr { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 textarea.export { min-height: 200px; font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 .data-list { display: flex; flex-direction: column; gap: 8px; }
@@ -241,6 +246,9 @@ textarea.export { min-height: 200px; font: 12.5px/1.4 ui-monospace, SFMono-Regul
 .seg input:checked + span { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
 .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hint { font-size: 12.5px; color: var(--muted); }
+.invite { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.invite p { margin: 0; }
+.invite input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; }
 .timeline { list-style: none; display: flex; flex-direction: column; }
 .tl { position: relative; padding: 0 0 14px 18px; border-left: 2px solid var(--line); margin-left: 5px; }
 .tl::before { content: ""; position: absolute; left: -6px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); }
@@ -266,9 +274,17 @@ textarea.export { min-height: 200px; font: 12.5px/1.4 ui-monospace, SFMono-Regul
 }
 @media (max-width: 760px) {
   .hide-sm { display: none; }
-  .actions { margin-left: 0; width: 100%; }
-  .actions .btn { flex: 1; }
-  .search { max-width: none; order: 5; flex-basis: 100%; }
+  /* телефон: имя и служебные кнопки, разделы, поиск, две главные кнопки; при прокрутке шапка уезжает */
+  .top { position: static; gap: 10px 8px; }
+  .brand { flex: 1; white-space: nowrap; }
+  .actions { display: contents; }
+  .actions .who, .status.server { display: none; }
+  .tabs { order: 2; flex: 1 1 100%; }
+  .tabs .tab { flex: 1; text-align: center; }
+  .search { max-width: none; order: 3; flex: 1 1 100%; }
+  .status { order: 4; flex-basis: 100%; }
+  #btn-client, #btn-deal { order: 5; flex: 1; }
+  input, select, textarea { font-size: 16px; } /* иначе iPhone увеличивает страницу при вводе */
   .col { flex-basis: 82%; }
 }
 </style>
@@ -419,6 +435,10 @@ function userName(id) {
   var u = state.users.find(function (x) { return x.id === id; });
   return u ? u.name : '';
 }
+/* Исполнители заказа одной строкой; ✓ у тех, кто отметил свою часть готовой */
+function teamText(d) {
+  return (d.workers || []).map(function (w) { return (userName(w.id) || 'сотрудник удалён') + (w.doneAt ? ' ✓' : ''); }).join(', ');
+}
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function stageOf(d) { return STAGE[d.stage] ? d.stage : 'lead'; }
 function isOpen(d) { return STAGE[stageOf(d)].kind === 'open'; }
@@ -485,6 +505,8 @@ async function refresh() {
 
 function save(col, id, patch) {
   var next = clean(Object.assign({}, state[col].get(id) || {}, patch));
+  // исполнителей шлём, только если их меняли: иначе затрём того, кто присоединился минуту назад
+  if (!('assigneeIds' in patch)) { delete next.assigneeIds; delete next.assigneeId; }
   return api('PUT', '/' + col + '/' + id, next).then(refresh).catch(function (e) { fail(e, 'Не удалось сохранить'); throw e; });
 }
 function create(col, data) {
@@ -701,6 +723,30 @@ function openClientForm(c, after) {
   openModal(c.id ? 'Клиент' : 'Новый клиент', form);
 }
 
+/* Выбор исполнителей: нажал на имя — добавил, нажал ещё раз — убрал */
+function workerPicker(d) {
+  var ids = function (x) { return (x && x.workers || []).map(function (w) { return w.id; }); };
+  var was = ids(d), picked = new Set(was);
+  var node = el('div', { class: 'chips people', role: 'group', 'aria-label': 'Исполнители' },
+    state.users.filter(function (u) { return u.active || picked.has(u.id); }).map(function (u) {
+      var name = u.name + (u.role === 'admin' ? ' (админ)' : '') + (u.active ? '' : ' — отключён');
+      var b = el('button', { type: 'button', class: 'chip', onclick: function () { if (!picked.delete(u.id)) picked.add(u.id); show(); } });
+      var show = function () { b.setAttribute('aria-pressed', String(picked.has(u.id))); b.textContent = (picked.has(u.id) ? '✓ ' : '') + name; };
+      show();
+      return b;
+    }));
+  return {
+    node: node,
+    changed: function () { return was.length !== picked.size || was.some(function (id) { return !picked.has(id); }); },
+    // правки накладываем на свежий состав с сервера: пока форма открыта, кто-то мог присоединиться сам
+    value: async function () {
+      var now = ids(d.id ? await api('GET', '/deals/' + d.id) : d).filter(function (id) { return picked.has(id) || was.indexOf(id) < 0; });
+      picked.forEach(function (id) { if (was.indexOf(id) < 0 && now.indexOf(id) < 0) now.push(id); });
+      return now;
+    }
+  };
+}
+
 function openDealForm(d, presetClientId) {
   d = d || {};
   var clients = Array.from(state.clients.values()).sort(byName);
@@ -720,17 +766,13 @@ function openDealForm(d, presetClientId) {
     })),
     amount: el('input', { type: 'number', min: '0', step: '1', inputMode: 'numeric', value: d.amount || '', placeholder: '0' }),
     stage: el('select', null, STAGES.map(function (s) { return el('option', { value: s.id, selected: s.id === stageOf(d), text: s.name }); })),
-    assignee: el('select', null,
-      el('option', { value: '', text: '— не назначен —' }),
-      state.users.filter(function (u) { return u.active || u.id === d.assigneeId; }).map(function (u) {
-        return el('option', { value: u.id, selected: u.id === d.assigneeId, text: u.name + (u.role === 'admin' ? ' (админ)' : '') + (u.active ? '' : ' — отключён') });
-      })),
     description: el('textarea', { rows: 4, value: d.description || '', maxLength: 4000, placeholder: 'Что сделать: размер, материал, количество, монтаж' }),
     address: el('input', { type: 'text', value: d.address || '', autocomplete: 'off', maxLength: 300, placeholder: 'Куда доставить / где выполнить' }),
     deadline: el('input', { type: 'date', value: d.deadline || '' }),
     next: el('input', { type: 'date', value: d.nextDate || '' })
   };
   var pics = photoEditor(d.photos || []);
+  var team = workerPicker(d);
   var quick = el('div', { class: 'chips' }, [['Завтра', 1], ['Через 3 дня', 3], ['Через неделю', 7]].map(function (p) {
     return el('button', { type: 'button', class: 'chip', text: p[0], onclick: function () { f.next.value = addDays(p[1]); } });
   }));
@@ -748,7 +790,7 @@ function openDealForm(d, presetClientId) {
     field('Описание (видит сотрудник)', f.description),
     el('div', { class: 'field' }, el('span', { text: 'Фото и макеты (видит сотрудник)' }), pics.node),
     el('div', { class: 'grid2' }, field('Сумма, ' + CURRENCY, f.amount), field('Стадия', f.stage)),
-    field('Ответственный', f.assignee),
+    el('div', { class: 'field' }, el('span', { text: 'Исполнители (можно выбрать нескольких)' }), team.node),
     field('Адрес', f.address),
     field('Дедлайн', f.deadline),
     el('div', { class: 'stack', style: 'gap:6px' }, field('Следующий контакт', f.next), quick),
@@ -762,10 +804,14 @@ function openDealForm(d, presetClientId) {
     var data = {
       title: title, clientId: f.client.value, amount: Math.max(0, Number(f.amount.value) || 0), stage: stage,
       description: f.description.value.trim(),
-      nextDate: f.next.value || '', address: f.address.value.trim(), deadline: f.deadline.value || '', assigneeId: f.assignee.value || null, updatedAt: Date.now(),
+      nextDate: f.next.value || '', address: f.address.value.trim(), deadline: f.deadline.value || '', updatedAt: Date.now(),
       closedAt: closing ? ((prev === stage && d.closedAt) || Date.now()) : null
     };
     try {
+      if (team.changed()) {
+        try { data.assigneeIds = await team.value(); }
+        catch (e) { fail(e, 'Не удалось сохранить'); throw e; }
+      }
       var isNew = !d.id;
       if (isNew) {
         data.createdAt = Date.now();
@@ -911,7 +957,7 @@ function dealCard(d) {
     d.description ? el('div', { class: 'desc', text: d.description }) : null,
     photoStrip(d.photos),
     d.address ? el('div', { class: 'addr', text: '📍 ' + d.address }) : null,
-    d.assigneeId ? el('div', { class: 'addr', text: '👤 ' + (userName(d.assigneeId) || 'сотрудник удалён') }) : null,
+    teamText(d) ? el('div', { class: 'addr', text: '👤 ' + teamText(d) }) : null,
     el('div', { class: 'card-meta' },
       el('strong', { class: 'amount', text: d.amount ? money(d.amount) : 'Без суммы' }),
       el('span', { class: 'row', style: 'gap:4px' },
@@ -979,10 +1025,29 @@ function renderStaff() {
   return el('div', { class: 'stack' },
     el('div', { class: 'row' },
       el('button', { type: 'button', class: 'btn primary', text: '+ Сотрудник', onclick: function () { openUserForm(); } }),
-      el('span', { class: 'hint', text: 'Сотрудники входят с телефона (приложение или страница /work), видят свободные и свои заказы с описанием и фото, отмечают «взял в работу» и «сделал». Суммы и заметки клиентов им не показываются.' })),
+      el('span', { class: 'hint', text: 'Сотрудники входят с телефона по своему логину, видят свободные и свои заказы с описанием и фото, отмечают «взял в работу» и «сделал». Суммы и заметки клиентов им не показываются.' })),
     el('div', { class: 'tablewrap' }, el('table', null,
       el('thead', null, el('tr', null, el('th', { text: 'Имя' }), el('th', { text: 'Логин' }), el('th', { text: 'Роль' }), el('th', { text: 'Доступ' }))),
-      el('tbody', null, rows))));
+      el('tbody', null, rows))),
+    inviteBox());
+}
+/* Ссылка-ключ: без неё сайт с чужого телефона не открывается. Пусто, если сервер запущен без ссылки. */
+function inviteBox() {
+  var card = el('div', { class: 'invite', hidden: true });
+  api('GET', '/invite').then(function (r) {
+    if (!r || !r.link) return;
+    var link = location.origin + r.link;
+    var box = el('input', { type: 'text', readOnly: true, value: link, 'aria-label': 'Ссылка для сотрудника' });
+    box.addEventListener('focus', function () { box.select(); });
+    card.append(el('strong', { text: 'Ссылка для сотрудника' }),
+      el('p', { class: 'hint', text: 'Отправьте её вместе с логином и паролем. Сотрудник один раз открывает ссылку на своём телефоне, и телефон запоминается. Посторонним не давайте.' }),
+      box,
+      el('button', { type: 'button', class: 'btn', text: 'Скопировать ссылку', onclick: async function () {
+        try { await navigator.clipboard.writeText(link); toast('Ссылка скопирована'); } catch (e) { box.focus(); toast('Ссылка выделена, скопируйте её'); }
+      } }));
+    card.hidden = false;
+  }).catch(function () {});
+  return card;
 }
 function openUserForm(u) {
   u = u || {};
@@ -1132,7 +1197,7 @@ function renderDrawer() {
       d.description ? el('span', { class: 'desc', text: d.description }) : null,
       photoStrip(d.photos),
       d.address ? el('span', { class: 'addr', text: '📍 ' + d.address }) : null,
-      d.assigneeId ? el('span', { class: 'addr', text: '👤 ' + (userName(d.assigneeId) || 'сотрудник удалён') }) : null,
+      teamText(d) ? el('span', { class: 'addr', text: '👤 ' + teamText(d) }) : null,
       el('span', { class: 'pills' }, el('span', { class: 'pill ' + st.kind, text: st.name }), dl ? el('span', { class: 'pill ' + dl.cls, text: dl.text }) : null, due ? el('span', { class: 'pill ' + due.cls, text: due.text }) : null));
   }) : el('p', { class: 'hint', text: 'Заказов пока нет.' })));
 
@@ -1159,10 +1224,10 @@ function clientsCsv() {
     Array.from(state.clients.values()).sort(byName).map(function (c) { return [c.name, KINDS[c.kind] || KINDS.once, c.company, c.phone, c.email, c.source, c.note, dOnly(c.createdAt)]; })));
 }
 function dealsCsv() {
-  return toCsv([['Заказ', 'Описание', 'Клиент', 'Компания', 'Стадия', 'Сумма', 'Адрес', 'Дедлайн', 'Ответственный', 'Следующий контакт', 'Создана', 'Закрыта']].concat(
+  return toCsv([['Заказ', 'Описание', 'Клиент', 'Компания', 'Стадия', 'Сумма', 'Адрес', 'Дедлайн', 'Исполнители', 'Следующий контакт', 'Создана', 'Закрыта']].concat(
     Array.from(state.deals.values()).map(function (d) {
       var c = state.clients.get(d.clientId) || {};
-      return [d.title, d.description, c.name, c.company, STAGE[stageOf(d)].name, d.amount || 0, d.address, d.deadline, userName(d.assigneeId), d.nextDate, dOnly(d.createdAt), dOnly(d.closedAt)];
+      return [d.title, d.description, c.name, c.company, STAGE[stageOf(d)].name, d.amount || 0, d.address, d.deadline, teamText(d).replace(/ ✓/g, ''), d.nextDate, dOnly(d.createdAt), dOnly(d.closedAt)];
     })));
 }
 async function exportFile(filename, text, mime) {

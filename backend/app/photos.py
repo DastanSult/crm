@@ -13,7 +13,7 @@ from .auth import current_user
 from .common import new_id, now_ms
 from .db import DB_PATH, get_session
 from .models import Deal, Photo, User
-from .work import photo_out, visible_to
+from .work import is_worker, photo_out, visible_to
 
 PHOTO_DIR = DB_PATH.parent / "photos"
 MAX_BYTES = 20 * 1024 * 1024
@@ -92,7 +92,7 @@ def add_photo(id: str, me: User = Depends(current_user), db: Session = Depends(g
               raw: bytes = Depends(read_upload)):
     """Тело запроса — сам файл картинки."""
     d = _order(db, id, me)
-    if me.role != "admin" and d.assignee_id != me.id:
+    if me.role != "admin" and not is_worker(d, me):
         raise HTTPException(403, "Сначала возьмите заказ в работу")
     if (db.scalar(select(func.count()).select_from(Photo).where(Photo.deal_id == id)) or 0) >= MAX_PER_ORDER:
         raise HTTPException(409, f"В заказе уже {MAX_PER_ORDER} фото, больше нельзя")
@@ -131,7 +131,7 @@ def get_photo(id: str, thumb: bool = False, me: User = Depends(current_user), db
 @router.delete("/photos/{id}", status_code=204)
 def delete_photo(id: str, me: User = Depends(current_user), db: Session = Depends(get_session)):
     p, d = _photo(db, id, me)
-    if me.role != "admin" and (p.author_id != me.id or d.assignee_id != me.id):
+    if me.role != "admin" and (p.author_id != me.id or not is_worker(d, me)):
         raise HTTPException(403, "Удалить можно только своё фото")
     db.delete(p)
     db.commit()

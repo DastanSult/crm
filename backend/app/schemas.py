@@ -44,7 +44,8 @@ class DealIn(BaseModel):
     nextDate: str = ""
     address: str = Field(default="", max_length=300)
     deadline: str = ""
-    assigneeId: Optional[str] = None
+    assigneeIds: Optional[list[str]] = Field(default=None, max_length=50)  # исполнители; None = не менять
+    assigneeId: Optional[str] = None  # старые версии приложения знают только одного исполнителя
     # None = поле не прислали (старая версия приложения): описание в базе не трогаем
     description: Optional[str] = Field(default=None, max_length=4000)
 
@@ -71,8 +72,15 @@ class PhotoOut(BaseModel):
     createdAt: int = 0
 
 
+class WorkerOut(BaseModel):
+    id: str
+    doneAt: Optional[int] = None  # когда отметил свою часть готовой
+
+
 class DealOut(DealIn):
     id: str
+    assigneeIds: list[str] = []
+    workers: list[WorkerOut] = []
     description: str = ""
     photos: list[PhotoOut] = []
     closedAt: Optional[int] = None
@@ -194,6 +202,12 @@ class PasswordChange(BaseModel):
 
 
 # ---------- сотрудник ----------
+class TeamMember(BaseModel):
+    name: str
+    done: bool = False
+    me: bool = False
+
+
 class WorkOrder(BaseModel):
     id: str
     title: str
@@ -203,7 +217,9 @@ class WorkOrder(BaseModel):
     stage: str
     stageName: str
     mine: bool
-    assigneeName: str = ""
+    myDone: bool = False  # свою часть я уже отметил
+    team: list[TeamMember] = []
+    assigneeName: str = ""  # все исполнители одной строкой (для старых версий приложения)
     clientName: str = ""
     clientPhone: str = ""
     clientCompany: str = ""

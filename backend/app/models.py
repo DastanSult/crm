@@ -31,7 +31,6 @@ class Deal(Base):
     amount: Mapped[int] = mapped_column(Integer, default=0)
     stage: Mapped[str] = mapped_column(String(16), default="lead", index=True)
     next_date: Mapped[str] = mapped_column(String(10), default="")
-    assignee_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     address: Mapped[str] = mapped_column(String(300), default="")
     deadline: Mapped[str] = mapped_column(String(10), default="")
     description: Mapped[str] = mapped_column(Text, default="")  # что сделать: видит и сотрудник
@@ -42,6 +41,19 @@ class Deal(Base):
     photos: Mapped[list["Photo"]] = relationship(
         lazy="selectin", cascade="all, delete-orphan", order_by="Photo.created_at, Photo.id"
     )
+    workers: Mapped[list["DealWorker"]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan", order_by="DealWorker.added_at, DealWorker.user_id"
+    )
+
+
+class DealWorker(Base):
+    """Исполнитель заказа. У одного заказа их может быть несколько, каждый отмечает свою часть."""
+    __tablename__ = "deal_workers"
+
+    deal_id: Mapped[str] = mapped_column(ForeignKey("deals.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True, index=True)
+    added_at: Mapped[int] = mapped_column(BigInteger, default=0)
+    done_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # когда отметил «сделал»
 
 
 class Photo(Base):

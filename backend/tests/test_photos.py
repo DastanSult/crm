@@ -66,15 +66,27 @@ def test_employee_adds_photo_only_to_own_order(api, make_employee):
     r = upload(emp, d["id"])
     assert r.status_code == 201 and r.json()["author"] == "Азамат"
     pid = r.json()["id"]
-    # чужой заказ не виден: ни посмотреть, ни добавить, ни удалить
-    assert other.get(f"/api/photos/{pid}").status_code == 404
-    assert upload(other, d["id"]).status_code == 404
-    assert other.delete(f"/api/photos/{pid}").status_code == 404
+    # к заказу можно присоединиться, поэтому фото видно; добавлять — только после «Присоединиться»
+    assert other.get(f"/api/photos/{pid}").status_code == 200
+    assert upload(other, d["id"]).status_code == 403
+    assert other.delete(f"/api/photos/{pid}").status_code == 403
     # после «Сделал» фото результата ещё можно добавить
     emp.post(f"/api/work/orders/{d['id']}/done")
+    assert other.get(f"/api/photos/{pid}").status_code == 404  # закрытый чужой заказ не виден
     assert upload(emp, d["id"]).status_code == 201
     assert emp.delete(f"/api/photos/{pid}").status_code == 204
     assert len(api.get(f"/api/deals/{d['id']}").json()["photos"]) == 1
+
+
+def test_second_worker_adds_and_deletes_only_own_photo(api, make_employee):
+    a, _ = make_employee(name="Азамат")
+    b, _ = make_employee(name="Бек", login="emp2")
+    _, d = setup_order(api)
+    for e in (a, b):
+        e.post(f"/api/work/orders/{d['id']}/take")
+    pa, pb = (upload(e, d["id"]).json()["id"] for e in (a, b))
+    assert b.delete(f"/api/photos/{pa}").status_code == 403
+    assert b.delete(f"/api/photos/{pb}").status_code == 204
 
 
 def test_files_are_removed_with_photo_order_and_client(api):

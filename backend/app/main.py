@@ -1,4 +1,5 @@
 """Мини CRM — бэкенд. Запуск: uvicorn app.main:app --host 0.0.0.0 --port 8000"""
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from . import auth, photos, schemas, work
 from .auth import admin_only
 from .common import DAY_MS, OPEN_STAGES, STAGE_NAMES, log_act, new_id, now_ms
 from .db import Base, engine, get_session, migrate
-from .models import Act, Client, Deal, Photo, User
+from .models import Act, Client, Deal, DealWorker, Photo, User
 
 WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
 APK_FILE = Path(__file__).resolve().parent.parent.parent / "downloads" / "minicrm.apk"  # кладёт mobile/build_apk.sh
@@ -21,7 +22,9 @@ APK_FILE = Path(__file__).resolve().parent.parent.parent / "downloads" / "minicr
 Base.metadata.create_all(engine)
 migrate()
 
-app = FastAPI(title="Мини CRM", version="1.2.0")
+START_URL = os.environ.get("START_URL") or "/"  # ссылка-ключ, если сервер закрыт от посторонних (см. server/)
+
+app = FastAPI(title="Мини CRM", version="1.4.0")
 admin = APIRouter(dependencies=[Depends(admin_only)])  # всё, кроме входа, здоровья и страниц, — только админу
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
@@ -41,7 +44,9 @@ def deal_out(d: Deal) -> schemas.DealOut:
     return schemas.DealOut(
         id=d.id, clientId=d.client_id, title=d.title, amount=d.amount or 0,
         stage=d.stage, nextDate=d.next_date or "", address=d.address or "",
-        deadline=d.deadline or "", assigneeId=d.assignee_id, closedAt=d.closed_at,
+        deadline=d.deadline or "", closedAt=d.closed_at,
+        assigneeIds=[w.user_id for w in d.workers], assigneeId=d.workers[0].user_id if d.workers else None,
+        workers=[schemas.WorkerOut(id=w.user_id, doneAt=w.done_at) for w in d.workers],
         description=d.description or "", photos=[work.photo_out(p) for p in d.photos],
         createdAt=d.created_at or 0, updatedAt=d.updated_at or 0,
     )
@@ -61,23 +66,43 @@ def get_or_404(db: Session, model, id_: str, what: str):
     return obj
 
 
-def check_assignee(db: Session, user_id: str | None):
-    if not user_id:
-        return None
-    u = db.get(User, user_id)
-    if not u or not u.active:
-        raise HTTPException(422, "Ответственный не найден или отключён")
-    return u
-
-
-def log_assignee_change(db: Session, d: Deal, old_id: str | None):
-    if old_id == d.assignee_id:
-        return
-    if d.assignee_id:
-        u = db.get(User, d.assignee_id)
-        log_act(db, d.client_id, d.id, "system", f"Заказ «{d.title}»: ответственный — {u.name if u else '?'}")
+def wanted_workers(db: Session, data: schemas.DealIn, d: Deal | None) -> list[str] | None:
+    """Кого админ назначил исполнителями. None — состав не меняем."""
+    now = [w.user_id for w in d.workers] if d else []
+    if data.assigneeIds is not None:
+        ids = list(dict.fromkeys(i for i in data.assigneeIds if i))
+    elif "assigneeId" in data.model_fields_set:
+        # старое приложение видит только первого исполнителя: если его не поменяли, остальных не теряем
+        if data.assigneeId == (now[0] if now else None):
+            return None
+        ids = [data.assigneeId] if data.assigneeId else []
     else:
-        log_act(db, d.client_id, d.id, "system", f"Заказ «{d.title}»: ответственный снят")
+        return None
+    for i in ids:
+        u = db.get(User, i)
+        if i not in now and (not u or not u.active):  # уже назначенного, но отключённого не трогаем
+            raise HTTPException(422, "Исполнитель не найден или отключён")
+    return ids
+
+
+def set_workers(db: Session, d: Deal, ids: list[str] | None):
+    """Меняет состав исполнителей; у тех, кто остался, отметка «сделал» сохраняется."""
+    now = [w.user_id for w in d.workers]
+    if ids is None or set(ids) == set(now):
+        return
+    d.workers = [w for w in d.workers if w.user_id in ids] + [
+        DealWorker(user_id=i, added_at=now_ms() + n) for n, i in enumerate(x for x in ids if x not in now)]
+    names = [u.name for u in (db.get(User, w.user_id) for w in d.workers) if u]
+    log_act(db, d.client_id, d.id, "system", f"Заказ «{d.title}»: " + (
+        "исполнители сняты" if not names else
+        f"{'исполнитель' if len(names) == 1 else 'исполнители'} — {', '.join(names)}"))
+
+
+def reopen_parts(d: Deal, old_stage: str | None):
+    """Закрытый заказ вернули в работу: отметки «сделал» снимаются, иначе исполнители его не увидят в работе."""
+    if old_stage is not None and old_stage not in OPEN_STAGES and d.stage in OPEN_STAGES:
+        for w in d.workers:
+            w.done_at = None
 
 
 def require_client(db: Session, client_id: str) -> Client:
@@ -100,6 +125,12 @@ def download_apk():
         raise HTTPException(404, "Приложение ещё не собрано: на компьютере выполните bash mobile/build_apk.sh")
     return FileResponse(APK_FILE, media_type="application/vnd.android.package-archive", filename="minicrm.apk",
                         headers={"Cache-Control": "no-cache"})
+
+
+@admin.get("/api/invite")
+def invite():
+    """Ссылка-ключ для телефона нового сотрудника. Пусто, если сервер запущен без неё."""
+    return {"link": START_URL if START_URL != "/" else ""}
 
 
 @admin.get("/api/all", response_model=schemas.AllOut)
@@ -218,7 +249,6 @@ def _apply_deal(d: Deal, data: schemas.DealIn):
     prev_stage = d.stage if d.closed_at is not None or d.stage else None
     d.client_id, d.title, d.amount = data.clientId, data.title, data.amount
     d.next_date = data.nextDate
-    d.assignee_id = data.assigneeId or None
     d.address = data.address.strip()
     d.deadline = data.deadline
     if data.description is not None:
@@ -235,13 +265,13 @@ def _apply_deal(d: Deal, data: schemas.DealIn):
 @admin.post("/api/deals", response_model=schemas.DealOut, status_code=201)
 def create_deal(data: schemas.DealIn, db: Session = Depends(get_session)):
     require_client(db, data.clientId)
-    check_assignee(db, data.assigneeId)
+    ids = wanted_workers(db, data, None)
     d = Deal(id=new_id(), created_at=now_ms(), stage=None)
     _apply_deal(d, data)
     db.add(d)
     db.flush()
     log_act(db, d.client_id, d.id, "system", f"Создан заказ «{d.title}»")
-    log_assignee_change(db, d, None)
+    set_workers(db, d, ids)
     db.commit()
     return deal_out(d)
 
@@ -250,19 +280,19 @@ def create_deal(data: schemas.DealIn, db: Session = Depends(get_session)):
 def upsert_deal(id: str, data: schemas.DealIn, db: Session = Depends(get_session)):
     require_client(db, data.clientId)
     d = db.get(Deal, id)
-    if data.assigneeId and (d is None or d.assignee_id != data.assigneeId):
-        check_assignee(db, data.assigneeId)  # уже назначенного, но отключённого не трогаем
+    ids = wanted_workers(db, data, d)
     if d is None:
         d = Deal(id=id, created_at=now_ms(), stage=None)
         _apply_deal(d, data)
         db.add(d)
         db.flush()
         log_act(db, d.client_id, d.id, "system", f"Создан заказ «{d.title}»")
-        log_assignee_change(db, d, None)
+        set_workers(db, d, ids)
     else:
-        old, old_assignee = d.stage, d.assignee_id
+        old = d.stage
         _apply_deal(d, data)
-        log_assignee_change(db, d, old_assignee)
+        reopen_parts(d, old)
+        set_workers(db, d, ids)
         if old != d.stage:
             log_act(db, d.client_id, d.id, "system",
                     f"Заказ «{d.title}»: {STAGE_NAMES[old]} → {STAGE_NAMES[d.stage]}")
@@ -278,6 +308,7 @@ def move_deal(id: str, data: schemas.MoveIn, db: Session = Depends(get_session))
         d.stage = data.stage
         d.closed_at = None if data.stage in OPEN_STAGES else now_ms()
         d.updated_at = now_ms()
+        reopen_parts(d, old)
         log_act(db, d.client_id, d.id, "system",
                 f"Заказ «{d.title}»: {STAGE_NAMES[old]} → {STAGE_NAMES[d.stage]}")
         db.commit()
@@ -379,8 +410,14 @@ def import_backup(payload: dict, db: Session = Depends(get_session)):
         d.deadline = str(r.get("deadline") or "")[:10]
         d.description = str(r.get("description") or d.description or "")[:4000]
         d.closed_at = r.get("closedAt")
-        aid = r.get("assigneeId")
-        d.assignee_id = aid if aid and db.get(User, aid) else None
+        rows = r.get("workers")  # в старых копиях исполнитель один: assigneeId
+        rows = rows if isinstance(rows, list) else [{"id": r.get("assigneeId")}]
+        rows = {w["id"]: w.get("doneAt") for w in rows
+                if isinstance(w, dict) and isinstance(w.get("id"), str) and db.get(User, w["id"])}
+        have = {w.user_id: w for w in d.workers}
+        d.workers = [have.get(i) or DealWorker(user_id=i, added_at=now_ms() + n) for n, i in enumerate(rows)]
+        for w in d.workers:
+            w.done_at = rows[w.user_id] if isinstance(rows[w.user_id], int) else None
         d.created_at, d.updated_at = int(r.get("createdAt") or now_ms()), int(r.get("updatedAt") or now_ms())
         db.add(d)
         n += 1
@@ -474,6 +511,21 @@ app.include_router(photos.router)
 # ---------- веб-интерфейс ----------
 if WEB_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+    @app.get("/app.webmanifest", include_in_schema=False)
+    def manifest():
+        """Иконка «Заказы» на экране телефона."""
+        return JSONResponse({
+            "id": "/", "name": "Заказы", "short_name": "Заказы", "lang": "ru", "start_url": START_URL, "scope": "/",
+            "display": "standalone", "background_color": "#f3f5f9", "theme_color": "#2557d6",
+            "icons": [{"src": f"/icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)],
+        }, media_type="application/manifest+json", headers={"Cache-Control": "no-store"})
+
+    @app.get("/icon-{size}.png", include_in_schema=False)
+    def icon(size: int):
+        if size not in (180, 192, 512):
+            raise HTTPException(404, "Не найдено")
+        return FileResponse(WEB_DIR / "icons" / f"icon-{size}.png")
 
     @app.get("/", include_in_schema=False)
     def index():

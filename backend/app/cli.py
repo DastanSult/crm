@@ -2,6 +2,7 @@
 
   bash admin.sh users                      — список пользователей
   bash admin.sh admin ЛОГИН ПАРОЛЬ [ИМЯ]   — создать админа или сбросить пароль существующему
+  bash admin.sh has-admin                  — код 0, если работающий администратор уже есть
 """
 import sys
 
@@ -53,6 +54,8 @@ def main(argv: list[str]) -> int:
                 role = "админ" if u.role == "admin" else "сотрудник"
                 print(f"{u.login:20} {role:10} {'работает' if u.active else 'отключён':9} {u.name}")
             return 0
+        if cmd == "has-admin":
+            return 0 if any(u.role == "admin" and u.active for u in list_users(db)) else 1
         if cmd == "admin" and len(argv) >= 3:
             try:
                 st = set_admin(db, argv[1], argv[2], argv[3] if len(argv) > 3 else None)

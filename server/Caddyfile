@@ -1,0 +1,55 @@
+# «Вход»: кто не открывал ссылку-ключ, видит пустую страницу, даже без окна входа.
+{
+	admin off
+}
+
+(door) {
+	encode zstd gzip
+	request_body {
+		max_size 25MB
+	}
+	header {
+		-Server
+		X-Robots-Tag "noindex, nofollow"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Strict-Transport-Security "max-age=31536000"
+	}
+
+	route {
+		# ссылка-ключ: запоминаем телефон и открываем приложение
+		@key path /k/{$GATE_KEY}
+		handle @key {
+			header Set-Cookie "gate={$GATE_KEY}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Lax{$COOKIE_SCOPE}"
+			header Cache-Control "no-store"
+			redir * / 302
+		}
+
+		# картинки иконок телефон скачивает отдельно, без пропуска; в них ничего секретного
+		@icon path /icon-180.png /icon-192.png /icon-512.png
+		handle @icon {
+			reverse_proxy {args[0]}
+		}
+
+		@stranger not header_regexp Cookie "(^|;\s*)gate={$GATE_KEY}(;|$)"
+		handle @stranger {
+			respond 404
+		}
+
+		handle {
+			# при каждом заходе продлеваем пропуск, чтобы он не закончился
+			@page path / /work
+			header @page +Set-Cookie "gate={$GATE_KEY}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Lax{$COOKIE_SCOPE}"
+			reverse_proxy {args[0]}
+		}
+	}
+}
+
+{$CRM_SITE} {
+	import door crm:8000
+}
+
+{$SALARY_SITE} {
+	import door salary:8091
+}

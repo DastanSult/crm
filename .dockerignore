@@ -1,0 +1,6 @@
+# В образ попадает только код: базы, фото и ключи остаются на сервере
+*
+!backend/requirements.txt
+!backend/app
+!web
+**/__pycache__

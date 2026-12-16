@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from . import schemas
 from .common import DAY_MS, new_id, now_ms
 from .db import get_session
-from .models import AuthSession, Deal, User
+from .models import AuthSession, DealWorker, User
 
 SESSION_DAYS = 30
 ITERATIONS = 200_000
@@ -214,7 +214,7 @@ def delete_user(id: str, admin: User = Depends(admin_only), db: Session = Depend
         raise HTTPException(400, "Нельзя удалить самого себя")
     if u.role == "admin" and u.active and _active_admins(db) <= 1:
         raise HTTPException(400, "Нельзя удалить последнего администратора")
-    db.execute(update(Deal).where(Deal.assignee_id == id).values(assignee_id=None))
+    db.execute(delete(DealWorker).where(DealWorker.user_id == id))
     _drop_sessions(db, id)
     db.delete(u)
     db.commit()

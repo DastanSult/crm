@@ -42,7 +42,6 @@ def get_session():
 COLUMN_MIGRATIONS = {
     "clients": [("kind", "VARCHAR(8) NOT NULL DEFAULT 'once'")],
     "deals": [
-        ("assignee_id", "VARCHAR(64)"),
         ("address", "VARCHAR(300) NOT NULL DEFAULT ''"),
         ("deadline", "VARCHAR(10) NOT NULL DEFAULT ''"),
         ("description", "TEXT NOT NULL DEFAULT ''"),
@@ -56,6 +55,15 @@ def migrate(eng=None):
     eng = eng or engine
     insp = inspect(eng)
     with eng.begin() as conn:
+        # До версии 1.4 исполнитель был один, в колонке deals.assignee_id. Переносим его в deal_workers
+        # и очищаем колонку, чтобы повторный запуск не вернул тех, кого потом сняли с заказа.
+        if insp.has_table("deals") and "assignee_id" in {c["name"] for c in insp.get_columns("deals")}:
+            Base.metadata.tables["deal_workers"].create(conn, checkfirst=True)
+            conn.execute(text(
+                "INSERT OR IGNORE INTO deal_workers (deal_id, user_id, added_at, done_at) "
+                "SELECT id, assignee_id, created_at, CASE WHEN stage = 'won' THEN closed_at END "
+                "FROM deals WHERE assignee_id IS NOT NULL AND assignee_id != ''"))
+            conn.execute(text("UPDATE deals SET assignee_id = NULL WHERE assignee_id IS NOT NULL"))
         for table, cols in COLUMN_MIGRATIONS.items():
             if not insp.has_table(table):
                 continue

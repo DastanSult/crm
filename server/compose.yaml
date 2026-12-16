@@ -1,0 +1,62 @@
+# Три контейнера: CRM, «Зарплаты» и «вход» (Caddy). Из интернета доступен только «вход».
+# Запускает всё это setup.sh, настройки лежат в .env рядом (на GitHub не попадает).
+name: tipografia
+
+x-app: &app
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  crm:
+    <<: *app
+    build: ..
+    environment:
+      START_URL: /k/${GATE_KEY:?сначала запустите setup.sh}
+      FORWARDED_ALLOW_IPS: "*"   # к контейнеру может обратиться только «вход», он и сообщает адрес посетителя
+    volumes: ["${CRM_DATA:-../backend/data}:/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      start_period: 40s
+      start_interval: 1s
+
+  salary:
+    <<: *app
+    build: ../../finance-employees
+    environment:
+      START_URL: /k/${GATE_KEY}
+    volumes: ["${SALARY_DATA:-../../finance-employees/data}:/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8091/api/health', timeout=3)"]
+      interval: 30s
+      start_period: 40s
+      start_interval: 1s
+
+  door:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    depends_on:
+      crm: { condition: service_healthy }
+      salary: { condition: service_healthy }
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      CRM_SITE: ${CRM_SITE}
+      SALARY_SITE: ${SALARY_SITE}
+      GATE_KEY: ${GATE_KEY}
+      COOKIE_SCOPE: ${COOKIE_SCOPE}
+      CADDYFILE_SUM: ${CADDYFILE_SUM:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - door-data:/data        # сертификаты https
+    logging: *logging
+
+volumes:
+  door-data:
